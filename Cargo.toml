@@ -162,6 +162,8 @@ shared_memory = "0.12"
 tauri-winrt-notification = "0.1"
 
 [target.'cfg(target_os = "macos")'.dependencies]
+# Uzak: oyun modu OpenSSL'i gömülü olmalı; yoksa Homebrew dylib'ine bağlanır, Homebrew'suz Mac'te açılmaz.
+openssl = { version = "0.10", features = ["vendored"] }
 objc = "0.2"
 cocoa = "0.24"
 dispatch = "0.2"
@@ -213,11 +215,6 @@ wayland-client = "0.31"
 xkbcommon-dl = { version = "0.4", features = ["x11"] }
 
 [target.'cfg(any(target_os = "linux", target_os = "android"))'.dependencies]
-openssl = { version = "0.10", features = ["vendored"] }
-
-# Uzak: oyun modu (libs/oyun) OpenSSL kullanır; Mac'te gömülmezse Homebrew dylib'ine bağlanır ve
-# Homebrew'suz Mac'te uygulama açılmaz ("Library not loaded").
-[target.'cfg(target_os = "macos")'.dependencies]
 openssl = { version = "0.10", features = ["vendored"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
