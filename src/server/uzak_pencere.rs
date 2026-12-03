@@ -4,6 +4,7 @@
 //! üstüne başka pencere gelse de yalnız o pencere görünür. Pencere kapanır ya da küçülürse siyah kare
 //! gider, asla tüm ekrana düşülmez.
 use base::message_proto::DisplayInfo;
+#[cfg_attr(not(windows), allow(unused_imports))]
 use hbb_common::{config::Config, log, ResultType};
 use std::sync::Mutex;
 

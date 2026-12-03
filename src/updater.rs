@@ -223,7 +223,7 @@ lazy_static::lazy_static! {
         durum: "bos".to_owned(),
         ..Default::default()
     });
-    static ref UZAK_HAZIR: Mutex<Option<(u32, PathBuf, String)>> = Default::default();
+    static ref UZAK_HAZIR: Mutex<Option<(u32, std::path::PathBuf, String)>> = Default::default();
     static ref UZAK_ARAYUZ_SON: Mutex<Option<Instant>> = Default::default();
 }
 
