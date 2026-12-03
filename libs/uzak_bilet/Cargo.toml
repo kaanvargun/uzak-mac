@@ -1,0 +1,9 @@
+[package]
+name = "uzak_bilet"
+version = "0.1.0"
+edition = "2021"
+description = "Uzak hesap bağlantı bileti (Ed25519) doğrulaması"
+license = "AGPL-3.0"
+
+[dependencies]
+hbb_common = { path = "../hbb_common" }

@@ -1,0 +1,16 @@
+[package]
+name = "oyun_tunel"
+version = "0.1.0"
+edition = "2021"
+description = "Uzak oyun modu P2P tüneli: Moonlight/Apollo portlarını WebRTC DataChannel üzerinden taşır"
+license = "AGPL-3.0"
+
+[dependencies]
+# Sürüm hbb_common ile aynı; workspace [patch] rustdesk-org çatalına çevirir.
+webrtc = "0.13.0"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "sync", "macros", "io-util"] }
+bytes = "1"
+serde_json = "1"
+socket2 = "0.5"
+rand = "0.8"
+log = "0.4"
