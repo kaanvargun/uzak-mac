@@ -112,6 +112,19 @@ jobs:
           export MACOSX_DEPLOYMENT_TARGET=${MIN_MACOS_VERSION}
           python3 build.py --flutter --hwcodec --unix-file-copy-paste --screencapturekit
 
+      - name: Check bundled libraries
+        run: |
+          APP=$(ls -d ./flutter/build/macos/Build/Products/Release/*.app | head -1)
+          kotu=0
+          for f in $(find "$APP/Contents" -type f \( -perm -u+x -o -name "*.dylib" \)); do
+            if file "$f" | grep -q Mach-O; then
+              if otool -L "$f" | tail -n +2 | grep -E "/opt/homebrew|/usr/local|/Users/runner"; then
+                echo "DIS BAGIMLILIK: $f"; kotu=1
+              fi
+            fi
+          done
+          exit $kotu
+
       - name: Sign, dmg, notarize
         env:
           IDENTITY: ${{ secrets.MACOS_CODESIGN_IDENTITY }}

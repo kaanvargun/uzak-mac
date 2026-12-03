@@ -215,6 +215,11 @@ xkbcommon-dl = { version = "0.4", features = ["x11"] }
 [target.'cfg(any(target_os = "linux", target_os = "android"))'.dependencies]
 openssl = { version = "0.10", features = ["vendored"] }
 
+# Uzak: oyun modu (libs/oyun) OpenSSL kullanır; Mac'te gömülmezse Homebrew dylib'ine bağlanır ve
+# Homebrew'suz Mac'te uygulama açılmaz ("Library not loaded").
+[target.'cfg(target_os = "macos")'.dependencies]
+openssl = { version = "0.10", features = ["vendored"] }
+
 [target.'cfg(target_os = "android")'.dependencies]
 android_logger = "0.13"
 jni = "0.21"
