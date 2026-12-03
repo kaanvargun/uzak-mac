@@ -1,0 +1,20 @@
+[package]
+name = "oyun"
+version = "0.1.0"
+edition = "2021"
+description = "Uzak oyun modu istemcisi: moonlight-common-c (GPL-3) FFI + nvhttp"
+license = "AGPL-3.0"
+
+[dependencies]
+openssl = "0.10"
+openssl-sys = "0.9"
+roxmltree = "0.20"
+hex = "0.4"
+rand = "0.8"
+uuid = { version = "1", features = ["v4"] }
+socket2 = "0.5"
+log = "0.4"
+
+[build-dependencies]
+cc = "1.0"
+bindgen = "0.72.1"
