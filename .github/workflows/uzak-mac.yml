@@ -130,7 +130,7 @@ jobs:
             bash ./.github/scripts/sign-macos-app.sh "$APP" "$IDENTITY" ./flutter/macos/Runner/Release.entitlements
           fi
           AD=$(basename "$APP")
-          create-dmg --icon "$AD" 200 190 --hide-extension "$AD" --window-size 800 400 --app-drop-link 600 185 Uzak.dmg "$APP"
+          create-dmg --volname "Uzak" --icon "$AD" 200 190 --hide-extension "$AD" --window-size 800 400 --app-drop-link 600 185 Uzak.dmg "$APP"
           if [ -n "$MACOS_P12_BASE64" ]; then
             codesign --force --options runtime -s "$IDENTITY" --strict Uzak.dmg -vvv
             echo "$P8" | base64 --decode > /tmp/anahtar.p8
