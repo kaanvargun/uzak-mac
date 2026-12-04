@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_hbb/common.dart';
@@ -36,6 +38,16 @@ class UzakOyunModel with ChangeNotifier {
   bool sureSoruldu = false;
   String? bildirim;
   int _bildirimNo = 0;
+
+  /// Ortak tahtanın çizgileri (g -> {o,i,r,k,n}); noktalar 0..1000.
+  final Map<int, Map<String, dynamic>> cizgiler = {};
+  double oran = 16 / 9;
+  /// Paneldeki tahtada şu an çizilen yerel çizgi (sunucudan dönene kadar).
+  List<int>? aktif;
+  int aktifNo = 0;
+  int _yerelNo = 1 << 20;
+  final List<int> _bekleyen = [];
+  Timer? _yollaT;
 
   static bool izleyiciMi(Client c) {
     if (c.disconnected) return false;
@@ -103,10 +115,48 @@ class UzakOyunModel with ChangeNotifier {
           kalemAc(false);
           _otoKalem = false;
         }
+        // Bir izleyici çizmeye başladı: panel Çiz Bil'e geçer (tahta orada).
+        if (oc != null && oc['cizen'] == null && c['cizen'] != null && !cizenBen) {
+          ekr = 'ciz';
+          showCmWindow();
+          panelAc(true).then((_) {
+            ekr = 'ciz';
+            notifyListeners();
+          });
+          bildir('${c['cizenAd'] ?? 'İzleyici'} çiziyor, tahmin et!');
+        }
         if (oc != null && oc['cizen'] != null && c['cizen'] == null && c['son'] != null) {
           bildir(c['son'].toString());
         }
         if (c['cizen'] == null) sureSoruldu = false;
+        break;
+      case 'hepsi':
+        cizgiler.clear();
+        for (final c in (m['c'] as List? ?? [])) {
+          final cm = (c as Map).cast<String, dynamic>();
+          cizgiler[cm['g'] as int] = {...cm, 'n': List<int>.from(cm['n'] as List)};
+        }
+        for (final c in cizgiler.values) {
+          if (c['o'] == 0) _yerelNo = math.max(_yerelNo, ((c['i'] as int?) ?? 0) + 1);
+        }
+        final w = (m['w'] as num?)?.toDouble() ?? 0, h = (m['h'] as num?)?.toDouble() ?? 0;
+        if (w > 0 && h > 0) oran = w / h;
+        break;
+      case 'c':
+        final g = m['g'] as int;
+        final c = cizgiler.putIfAbsent(
+            g, () => {'g': g, 'o': m['o'], 'i': m['i'], 'r': m['r'], 'k': m['k'], 'n': <int>[]});
+        (c['n'] as List<int>).addAll(List<int>.from(m['n'] as List));
+        if (m['o'] == 0) _yerelNo = math.max(_yerelNo, ((m['i'] as int?) ?? 0) + 1);
+        _izleyiciCizdi(m['o']);
+        break;
+      case 's':
+        for (final g in (m['g'] as List? ?? [])) {
+          cizgiler.remove(g);
+        }
+        break;
+      case 'temizle':
+        cizgiler.clear();
         break;
       case 'hkalem':
         if (m['acik'] == false && kalemAcik) {
@@ -178,6 +228,11 @@ class UzakOyunModel with ChangeNotifier {
     }
     notifyListeners();
     gonder({'t': 'durum'});
+    // Rakipsiz oyuna girince izleyicileri çağır.
+    final o = e == 'xox' ? xox : e == 'tkm' ? tkm : e == 'ciz' ? ciz : null;
+    if (o != null && o['rakip'] == null && o['cizen'] == null) {
+      gonder({'t': 'davet', 'oyun': e});
+    }
   }
 
   void kalemAc(bool ac) {
@@ -203,6 +258,76 @@ class UzakOyunModel with ChangeNotifier {
     notifyListeners();
   }
 
+  /// Mac'te ekran katmanı yok: izleyici serbest çizince tahtayı göster.
+  DateTime _sonCizimUyari = DateTime.fromMillisecondsSinceEpoch(0);
+  void _izleyiciCizdi(dynamic o) {
+    if (isWindows || o == 0) return;
+    final tahtaGorunur = panelAcik && (ekr == 'kalem' || (ekr == 'ciz' && ciz['cizen'] != null));
+    if (tahtaGorunur || ciz['cizen'] != null) return;
+    if (DateTime.now().difference(_sonCizimUyari).inSeconds < 10) return;
+    _sonCizimUyari = DateTime.now();
+    if (panelAcik && (ekr == 'xox' || ekr == 'tkm')) {
+      bildir('İzleyici çiziyor');
+      return;
+    }
+    showCmWindow();
+    ekr = 'kalem';
+    panelAc(true).then((_) {
+      ekr = 'kalem';
+      notifyListeners();
+      gonder({'t': 'durum'});
+    });
+    bildir('İzleyici çiziyor');
+  }
+
+  // ---------- paneldeki tahta (paylaşan) ----------
+  void tahtaBas(int x, int y) {
+    if (silgi) {
+      _bekleyen.addAll([x, y]);
+    } else {
+      aktifNo = _yerelNo++;
+      aktif = [x, y];
+      _bekleyen
+        ..clear()
+        ..addAll([x, y]);
+    }
+    _yollaT ??= Timer.periodic(const Duration(milliseconds: 50), (_) => _yolla());
+    notifyListeners();
+  }
+
+  void tahtaSur(int x, int y) {
+    _bekleyen.addAll([x, y]);
+    if (!silgi && aktif != null) {
+      aktif!.addAll([x, y]);
+      notifyListeners();
+    }
+  }
+
+  void tahtaBirak() {
+    _yolla();
+    _yollaT?.cancel();
+    _yollaT = null;
+    // Sunucudan dönen çizgi yerini alır.
+    Future.delayed(const Duration(milliseconds: 400), () {
+      if (_yollaT == null && aktif != null) {
+        aktif = null;
+        notifyListeners();
+      }
+    });
+  }
+
+  void _yolla() {
+    while (_bekleyen.isNotEmpty) {
+      final n = _bekleyen.length > 140 ? _bekleyen.sublist(0, 140) : List<int>.from(_bekleyen);
+      _bekleyen.removeRange(0, n.length);
+      if (silgi) {
+        gonder({'t': 'sil', 'rr': 10 + [3, 7, 13][kal] * 2, 'n': n});
+      } else {
+        gonder({'t': 'c', 'i': aktifNo, 'r': renk, 'k': kal, 'n': n});
+      }
+    }
+  }
+
   void geriAl() => gonder({'t': 'geri'});
   void hepsiniSil() => gonder({'t': 'temizle'});
 
@@ -211,6 +336,8 @@ class UzakOyunModel with ChangeNotifier {
     if (!panelAcik && durum == null && !kalemAcik) return;
     durum = null;
     onceki = null;
+    cizgiler.clear();
+    aktif = null;
     kalemAcik = false;
     _otoKalem = false;
     panelAcik = false;

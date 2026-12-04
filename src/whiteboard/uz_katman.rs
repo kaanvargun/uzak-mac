@@ -82,6 +82,10 @@ impl UzKatman {
         match v.get("t").and_then(|t| t.as_str()).unwrap_or("") {
             "c" => {
                 let (g, n) = (sayi(&v, "g"), noktalar(&v));
+                // Paneldeki tahta da paylaşan (0) adına çizer: numaralar çakışmasın.
+                if v.get("o").and_then(|x| x.as_i64()) == Some(0) {
+                    self.yerel_i = self.yerel_i.max(sayi(&v, "i"));
+                }
                 if let Some(c) = self.cizgiler.iter_mut().find(|c| c.g == g) {
                     c.n.extend(n);
                 } else {

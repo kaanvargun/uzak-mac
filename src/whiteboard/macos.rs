@@ -115,6 +115,7 @@ fn draw_cursors(
     window_ripples: &mut HashMap<WindowId, Vec<Ripple>>,
     last_cursors: &HashMap<String, CursorInfo>,
     map_cursor_text: &mut HashMap<(String, u32), CoreGraphicsTextLayout>,
+    uz: &mut super::uz_mac::UzMac,
 ) {
     for window in windows.iter() {
         if window.window.id() != window_id {
@@ -202,6 +203,11 @@ fn draw_cursors(
                                     }
                                 }
                             }
+                            uz.ciz(
+                                &mut context,
+                                window.display_origin,
+                                (window.logical_size.width, window.logical_size.height),
+                            );
                             if let Err(e) = context.finish() {
                                 log::error!("Failed to draw cursor: {}", e);
                             }
@@ -234,6 +240,9 @@ pub(super) fn create_event_loop() -> ResultType<()> {
     let mut window_ripples: HashMap<WindowId, Vec<Ripple>> = HashMap::new();
     let mut last_cursors: HashMap<String, CursorInfo> = HashMap::new();
     let mut map_cursor_text: HashMap<(String, u32), CoreGraphicsTextLayout> = HashMap::new();
+    let mut uz = super::uz_mac::UzMac::default();
+    let mut uz_gizlendi = false;
+    let mut fare = (0.0f64, 0.0f64);
 
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Poll;
@@ -246,9 +255,36 @@ pub(super) fn create_event_loop() -> ResultType<()> {
                 }
                 crate::platform::hide_dock();
             }
-            Event::WindowEvent { event, .. } => match event {
+            Event::WindowEvent {
+                window_id, event, ..
+            } => match event {
                 WindowEvent::CloseRequested => {
                     *control_flow = ControlFlow::Exit;
+                }
+                WindowEvent::CursorMoved { position, .. } => {
+                    if let Some(w) = windows.iter().find(|w| w.window.id() == window_id) {
+                        let s = olcek(&w.window);
+                        fare = (position.x / s, position.y / s);
+                        uz.fare(fare.0, fare.1, w.display_origin, (w.logical_size.width, w.logical_size.height));
+                    }
+                }
+                WindowEvent::MouseInput { state, button, .. } => {
+                    if let Some(w) = windows.iter().find(|w| w.window.id() == window_id) {
+                        // Arka plandaki katmana fare hareketi gelmeyebilir: basışta konumu pencereden oku.
+                        if state == tao::event::ElementState::Pressed {
+                            if let Some(p) = uz_fare_konumu(&w.window, w.logical_size.height) {
+                                fare = p;
+                            }
+                        }
+                        uz.tus(
+                            button == tao::event::MouseButton::Left,
+                            state == tao::event::ElementState::Pressed,
+                            fare.0,
+                            fare.1,
+                            w.display_origin,
+                            (w.logical_size.width, w.logical_size.height),
+                        );
+                    }
                 }
                 _ => {}
             },
@@ -259,9 +295,11 @@ pub(super) fn create_event_loop() -> ResultType<()> {
                     &mut window_ripples,
                     &last_cursors,
                     &mut map_cursor_text,
+                    &mut uz,
                 );
             }
             Event::MainEventsCleared => {
+                uz.gonder_bekleyen(false);
                 for window in windows.iter() {
                     window.window.request_redraw();
                 }
@@ -312,6 +350,19 @@ pub(super) fn create_event_loop() -> ResultType<()> {
                         break;
                     }
                 }
+                CustomEvent::Uz(j) => {
+                    if !uz_gizlendi {
+                        uz_gizlendi = true;
+                        for w in windows.iter() {
+                            uz_yakalamadan_gizle(&w.window);
+                        }
+                    }
+                    if let Some(acik) = uz.olay(&j) {
+                        for w in windows.iter() {
+                            uz_kalem_modu(&w.window, acik);
+                        }
+                    }
+                }
                 CustomEvent::Exit => {
                     *control_flow = ControlFlow::Exit;
                 }
@@ -320,4 +371,59 @@ pub(super) fn create_event_loop() -> ResultType<()> {
             _ => (),
         }
     });
+}
+
+fn olcek(window: &Window) -> f64 {
+    let s = window.scale_factor();
+    if s > 0.0 {
+        s
+    } else {
+        1.0
+    }
+}
+
+fn ns_pencere(window: &Window) -> Option<*mut Object> {
+    let handle = window.window_handle().ok()?;
+    let RawWindowHandle::AppKit(appkit_handle) = handle.as_raw() else {
+        return None;
+    };
+    unsafe {
+        let ns_view = appkit_handle.ns_view.as_ptr() as *mut Object;
+        if ns_view.is_null() {
+            return None;
+        }
+        let ns_window: *mut Object = msg_send![ns_view, window];
+        (!ns_window.is_null()).then_some(ns_window)
+    }
+}
+
+/// Uzak izle: çizgiler izleyicilerde zaten çiziliyor, video'ya ikinci kez girmesin (NSWindowSharingNone).
+fn uz_yakalamadan_gizle(window: &Window) {
+    if let Some(w) = ns_pencere(window) {
+        unsafe {
+            let _: () = msg_send![w, setSharingType: 0u64];
+        }
+    }
+}
+
+/// Kalem açıkken katman tıklamaları alır; paylaşanın paneli (CM, üstte tutulan) katmanın üstünde kalsın.
+fn uz_kalem_modu(window: &Window, acik: bool) {
+    window.set_ignore_cursor_events(!acik).ok();
+    if let Some(w) = ns_pencere(window) {
+        unsafe {
+            let seviye: i64 = if acik { 1 } else { MAXIMUM_WINDOW_LEVEL };
+            let _: () = msg_send![w, setLevel: seviye];
+            let _: () = msg_send![w, setIgnoresMouseEvents: !acik];
+            let _: () = msg_send![w, setAcceptsMouseMovedEvents: acik];
+        }
+    }
+}
+
+/// Pencerede farenin konumu (point, sol üst başlangıç).
+fn uz_fare_konumu(window: &Window, yukseklik: f64) -> Option<(f64, f64)> {
+    let w = ns_pencere(window)?;
+    unsafe {
+        let p: cocoa::foundation::NSPoint = msg_send![w, mouseLocationOutsideOfEventStream];
+        Some((p.x, yukseklik - p.y))
+    }
 }
