@@ -1,10 +1,11 @@
 //! Uzak: "Ekranımı paylaş"ta tek uygulama penceresi. Ayar `uzak-izle-pencere` = pencerenin HWND'si
 //! (boşsa tüm ekran). İzleyiciler ayrı bir video servisine (VideoSource::Pencere) bağlanır; sahibin
-//! kendi uzak oturumu monitör servisinde kalır. Pencere PrintWindow(PW_RENDERFULLCONTENT) ile alınır:
-//! üstüne başka pencere gelse de yalnız o pencere görünür. Pencere kapanır ya da küçülürse siyah kare
-//! gider, asla tüm ekrana düşülmez.
+//! kendi uzak oturumu monitör servisinde kalır. Windows'ta PrintWindow(PW_RENDERFULLCONTENT), Mac'te
+//! CGWindowListCreateImage: üstüne başka pencere gelse de yalnız o pencere görünür. Pencere küçülür ya da
+//! içerik alınamazsa (boş/siyah kare) son iyi kare gönderilmeye devam eder; hiç iyi kare yoksa siyah.
+//! Asla tüm ekrana düşülmez.
 use base::message_proto::DisplayInfo;
-#[cfg_attr(not(windows), allow(unused_imports))]
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(unused_imports))]
 use hbb_common::{config::Config, log, ResultType};
 use std::sync::Mutex;
 
@@ -45,17 +46,25 @@ pub fn liste_json() -> String {
         .into_iter()
         .map(|(h, ad, uyg)| serde_json::json!({ "h": h.to_string(), "ad": ad, "uyg": uyg }))
         .collect();
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    let liste: Vec<_> = mac::pencereler()
+        .into_iter()
+        .map(|(h, ad, uyg)| serde_json::json!({ "h": h.to_string(), "ad": ad, "uyg": uyg }))
+        .collect();
+    #[cfg(not(any(windows, target_os = "macos")))]
     let liste: Vec<serde_json::Value> = Vec::new();
     serde_json::Value::Array(liste).to_string()
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub fn yakalayici() -> ResultType<(Box<dyn scrap::TraitCapturer>, usize, usize)> {
     let Some(h) = secili() else {
         hbb_common::bail!("paylasilan pencere yok");
     };
+    #[cfg(windows)]
     let c = win::Yakalayici::yeni(h)?;
+    #[cfg(target_os = "macos")]
+    let c = mac::Yakalayici::yeni(h)?;
     let (g, y) = (c.genislik, c.yukseklik);
     *BOYUT.lock().unwrap() = (g, y);
     log::info!("uzak pencere: {h:#x} yakalaniyor {g}x{y}");
@@ -72,6 +81,147 @@ mod win {
         shared::{minwindef::*, windef::*},
         um::{wingdi::*, winuser::*},
     };
+
+    mod wgc {
+        use windows::{
+            core::{factory, Interface},
+            Graphics::{
+                Capture::{Direct3D11CaptureFramePool, GraphicsCaptureItem, GraphicsCaptureSession},
+                DirectX::{Direct3D11::IDirect3DDevice, DirectXPixelFormat},
+            },
+            Win32::{
+                Foundation::{HMODULE, HWND},
+                Graphics::{
+                    Direct3D::D3D_DRIVER_TYPE_HARDWARE,
+                    Direct3D11::*,
+                    Dxgi::IDXGIDevice,
+                },
+                System::WinRT::{
+                    Direct3D11::{CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess},
+                    Graphics::Capture::IGraphicsCaptureItemInterop,
+                    RoInitialize, RO_INIT_MULTITHREADED,
+                },
+            },
+        };
+
+        pub struct Wgc {
+            _cihaz: ID3D11Device,
+            bag: ID3D11DeviceContext,
+            havuz: Direct3D11CaptureFramePool,
+            oturum: GraphicsCaptureSession,
+            ara: Option<(ID3D11Texture2D, u32, u32)>,
+            /// Son karenin (çift) boyutu; değişince servis yeniden kurulur.
+            pub boyut: (usize, usize),
+        }
+
+        fn cift(w: i32, h: i32) -> (usize, usize) {
+            ((w.max(2) as usize) & !1, (h.max(2) as usize) & !1)
+        }
+
+        impl Wgc {
+            pub fn yeni(h: super::HWND) -> windows::core::Result<Self> {
+                unsafe {
+                    let _ = RoInitialize(RO_INIT_MULTITHREADED);
+                    let mut cihaz = None;
+                    let mut bag = None;
+                    D3D11CreateDevice(
+                        None,
+                        D3D_DRIVER_TYPE_HARDWARE,
+                        HMODULE::default(),
+                        D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                        None,
+                        D3D11_SDK_VERSION,
+                        Some(&mut cihaz),
+                        None,
+                        Some(&mut bag),
+                    )?;
+                    let cihaz: ID3D11Device = cihaz.ok_or_else(windows::core::Error::empty)?;
+                    let bag: ID3D11DeviceContext = bag.ok_or_else(windows::core::Error::empty)?;
+                    let dxgi: IDXGIDevice = cihaz.cast()?;
+                    let d3d: IDirect3DDevice = CreateDirect3D11DeviceFromDXGIDevice(&dxgi)?.cast()?;
+                    let interop = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
+                    let oge: GraphicsCaptureItem = interop.CreateForWindow(HWND(h as _))?;
+                    let olcu = oge.Size()?;
+                    let havuz = Direct3D11CaptureFramePool::CreateFreeThreaded(
+                        &d3d,
+                        DirectXPixelFormat::B8G8R8A8UIntNormalized,
+                        2,
+                        olcu,
+                    )?;
+                    let oturum = havuz.CreateCaptureSession(&oge)?;
+                    let _ = oturum.SetIsCursorCaptureEnabled(true);
+                    let _ = oturum.SetIsBorderRequired(false);
+                    oturum.StartCapture()?;
+                    Ok(Self { _cihaz: cihaz, bag, havuz, oturum, ara: None, boyut: cift(olcu.Width, olcu.Height) })
+                }
+            }
+
+            /// Yeni kare varsa `veri`ye (g x y BGRA, sol üstten kırpılarak) yazar.
+            pub fn kare(&mut self, veri: &mut [u8], g: usize, y: usize) -> bool {
+                self.dene(veri, g, y).unwrap_or(false)
+            }
+
+            fn dene(&mut self, veri: &mut [u8], g: usize, y: usize) -> windows::core::Result<bool> {
+                let Ok(kare) = self.havuz.TryGetNextFrame() else {
+                    return Ok(false);
+                };
+                let erisim: IDirect3DDxgiInterfaceAccess = kare.Surface()?.cast()?;
+                let doku: ID3D11Texture2D = unsafe { erisim.GetInterface()? };
+                let mut d = D3D11_TEXTURE2D_DESC::default();
+                unsafe { doku.GetDesc(&mut d) };
+                // Havuz ilk boyutta kalır; pencere büyürse içerik boyutu değişir.
+                let icerik = kare.ContentSize()?;
+                self.boyut = cift(icerik.Width, icerik.Height);
+                if self.ara.as_ref().map(|a| (a.1, a.2)) != Some((d.Width, d.Height)) {
+                    let mut a = d;
+                    a.MipLevels = 1;
+                    a.ArraySize = 1;
+                    a.SampleDesc.Count = 1;
+                    a.SampleDesc.Quality = 0;
+                    a.Usage = D3D11_USAGE_STAGING;
+                    a.BindFlags = 0;
+                    a.CPUAccessFlags = D3D11_CPU_ACCESS_READ.0 as u32;
+                    a.MiscFlags = 0;
+                    let mut t = None;
+                    unsafe { self._cihaz.CreateTexture2D(&a, None, Some(&mut t))? };
+                    let t = t.ok_or_else(windows::core::Error::empty)?;
+                    self.ara = Some((t, d.Width, d.Height));
+                }
+                let ara = &self.ara.as_ref().unwrap().0;
+                unsafe {
+                    self.bag.CopyResource(ara, &doku);
+                    let mut m = D3D11_MAPPED_SUBRESOURCE::default();
+                    self.bag.Map(ara, 0, D3D11_MAP_READ, 0, Some(&mut m))?;
+                    let cw = (d.Width as usize).min(g);
+                    let ch = (d.Height as usize).min(y);
+                    let satir = m.RowPitch as usize;
+                    let kaynak = m.pData as *const u8;
+                    if cw < g || ch < y {
+                        veri.fill(0);
+                    }
+                    for r in 0..ch {
+                        std::ptr::copy_nonoverlapping(
+                            kaynak.add(r * satir),
+                            veri.as_mut_ptr().add(r * g * 4),
+                            cw * 4,
+                        );
+                    }
+                    self.bag.Unmap(ara, 0);
+                }
+                for p in veri.chunks_exact_mut(4) {
+                    p[3] = 255;
+                }
+                Ok(true)
+            }
+        }
+
+        impl Drop for Wgc {
+            fn drop(&mut self) {
+                let _ = self.oturum.Close();
+                let _ = self.havuz.Close();
+            }
+        }
+    }
 
     pub fn pencereler() -> Vec<(isize, String, String)> {
         unsafe extern "system" fn topla(h: HWND, l: LPARAM) -> BOOL {
@@ -127,6 +277,8 @@ mod win {
         bit: *mut u8,
         veri: Vec<u8>,
         son_denetim: Instant,
+        iyi_var: bool,
+        wgc: Option<wgc::Wgc>,
     }
 
     unsafe impl Send for Yakalayici {}
@@ -137,7 +289,17 @@ mod win {
             if unsafe { IsWindow(hwnd) } == 0 {
                 bail!("paylasilan pencere kapanmis");
             }
-            let (genislik, yukseklik) = istemci_boyutu(hwnd).unwrap_or((1280, 720));
+            let wgc = match wgc::Wgc::yeni(hwnd) {
+                Ok(w) => Some(w),
+                Err(e) => {
+                    hbb_common::log::warn!("uzak pencere: WGC yok, PrintWindow: {e}");
+                    None
+                }
+            };
+            let (genislik, yukseklik) = match &wgc {
+                Some(w) => w.boyut,
+                None => istemci_boyutu(hwnd).unwrap_or((1280, 720)),
+            };
             unsafe {
                 let ekran = GetDC(ptr::null_mut());
                 let dc = CreateCompatibleDC(ekran);
@@ -171,8 +333,17 @@ mod win {
                     bit: bit as *mut u8,
                     veri: vec![0; genislik * yukseklik * 4],
                     son_denetim: Instant::now(),
+                    iyi_var: false,
+                    wgc,
                 })
             }
+        }
+
+        /// PrintWindow bazı uygulamalarda (arkada kalan/küçülen pencere) boş kare döner.
+        fn bos_mu(&self) -> bool {
+            let n = self.genislik * self.yukseklik;
+            let b = unsafe { std::slice::from_raw_parts(self.bit, n * 4) };
+            (0..n).step_by(97).all(|i| b[i * 4] == 0 && b[i * 4 + 1] == 0 && b[i * 4 + 2] == 0)
         }
 
         fn siyah(&mut self) {
@@ -239,15 +410,42 @@ mod win {
                 if secili() != Some(self.hwnd as isize) {
                     return Err(io::Error::new(io::ErrorKind::Other, "paylasilan pencere degisti"));
                 }
+                if let Some(w) = &self.wgc {
+                    if w.boyut != (self.genislik, self.yukseklik) {
+                        return Err(io::Error::new(io::ErrorKind::Other, "pencere boyutu degisti"));
+                    }
+                }
                 let kapali = unsafe { IsWindow(self.hwnd) == 0 || IsIconic(self.hwnd) != 0 };
-                if !kapali && istemci_boyutu(self.hwnd) != Some((self.genislik, self.yukseklik)) {
+                if self.wgc.is_none()
+                    && !kapali
+                    && istemci_boyutu(self.hwnd) != Some((self.genislik, self.yukseklik))
+                {
                     return Err(io::Error::new(io::ErrorKind::Other, "pencere boyutu degisti"));
                 }
             }
+            if let Some(w) = self.wgc.as_mut() {
+                // Windows Graphics Capture: pencere arkada kalsa da canlı. Yeni kare yoksa
+                // (pencere değişmedi ya da küçültüldü) son kare tekrar gider.
+                if w.kare(&mut self.veri, self.genislik, self.yukseklik) {
+                    self.iyi_var = true;
+                } else if !self.iyi_var {
+                    self.siyah();
+                }
+                return Ok(Frame::PixelBuffer(PixelBuffer::with_BGRA(
+                    &self.veri,
+                    self.genislik,
+                    self.yukseklik,
+                )));
+            }
             let kapali = unsafe { IsWindow(self.hwnd) == 0 || IsIconic(self.hwnd) != 0 };
             let tamam = !kapali
-                && unsafe { PrintWindow(self.hwnd, self.dc, PW_CLIENTONLY | PW_RENDERFULLCONTENT) } != 0;
+                && unsafe { PrintWindow(self.hwnd, self.dc, PW_CLIENTONLY | PW_RENDERFULLCONTENT) } != 0
+                && {
+                    unsafe { GdiFlush() };
+                    !self.bos_mu()
+                };
             if tamam {
+                self.iyi_var = true;
                 self.imlec_ciz();
                 unsafe {
                     GdiFlush();
@@ -257,7 +455,7 @@ mod win {
                 for p in self.veri.chunks_exact_mut(4) {
                     p[3] = 255;
                 }
-            } else {
+            } else if !self.iyi_var {
                 self.siyah();
             }
             Ok(Frame::PixelBuffer(PixelBuffer::with_BGRA(
@@ -273,6 +471,197 @@ mod win {
 
         fn set_gdi(&mut self) -> bool {
             false
+        }
+
+        #[cfg(feature = "vram")]
+        fn device(&self) -> scrap::AdapterDevice {
+            scrap::AdapterDevice::default()
+        }
+
+        #[cfg(feature = "vram")]
+        fn set_output_texture(&mut self, _texture: bool) {}
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod mac {
+    use super::secili;
+    use cocoa::base::id;
+    use core_graphics::display::{
+        CFArrayGetCount, CFArrayGetValueAtIndex, CFRelease, CGWindowListCopyWindowInfo,
+    };
+    use core_graphics::geometry::{CGPoint, CGRect, CGSize};
+    use core_graphics::image::CGImage;
+    use core_graphics::window::{
+        create_image, kCGWindowLayer, kCGWindowName, kCGWindowNumber, kCGWindowOwnerName,
+        kCGWindowOwnerPID,
+    };
+    use hbb_common::ResultType;
+    use objc::{msg_send, sel, sel_impl};
+    use scrap::{Frame, PixelBuffer, TraitCapturer};
+    use std::{ffi::CStr, io, os::raw::c_char, time::Instant};
+
+    // core-graphics 0.22'deki liste sabitleri yanlış; Apple değerleri:
+    const EKRANDAKILER: u32 = 1 << 0; // kCGWindowListOptionOnScreenOnly
+    const PENCERE_DAHIL: u32 = 1 << 3; // kCGWindowListOptionIncludingWindow
+    const MASAUSTU_HARIC: u32 = 1 << 4; // kCGWindowListOptionExcludeDesktopElements
+    const CERCEVESIZ: u32 = 1 << 0; // kCGWindowImageBoundsIgnoreFraming
+    const NOMINAL: u32 = 1 << 4; // kCGWindowImageNominalResolution
+
+    unsafe fn metin(d: id, anahtar: id) -> String {
+        let v: id = msg_send![d, valueForKey: anahtar];
+        if v.is_null() {
+            return String::new();
+        }
+        let p: *const c_char = msg_send![v, UTF8String];
+        if p.is_null() {
+            return String::new();
+        }
+        CStr::from_ptr(p).to_string_lossy().into_owned()
+    }
+
+    unsafe fn sayi(d: id, anahtar: id) -> Option<i64> {
+        let v: id = msg_send![d, valueForKey: anahtar];
+        if v.is_null() {
+            return None;
+        }
+        let n: i64 = msg_send![v, longLongValue];
+        Some(n)
+    }
+
+    pub fn pencereler() -> Vec<(isize, String, String)> {
+        let mut liste = Vec::new();
+        let ben = std::process::id() as i64;
+        unsafe {
+            let dizi = CGWindowListCopyWindowInfo(EKRANDAKILER | MASAUSTU_HARIC, 0);
+            if dizi.is_null() {
+                return liste;
+            }
+            for i in 0..CFArrayGetCount(dizi) {
+                let w: id = CFArrayGetValueAtIndex(dizi, i) as _;
+                if sayi(w, kCGWindowLayer as id) != Some(0) {
+                    continue;
+                }
+                if sayi(w, kCGWindowOwnerPID as id) == Some(ben) {
+                    continue;
+                }
+                let Some(no) = sayi(w, kCGWindowNumber as id) else {
+                    continue;
+                };
+                let uyg = metin(w, kCGWindowOwnerName as id);
+                let ad = metin(w, kCGWindowName as id);
+                if uyg.is_empty() && ad.is_empty() {
+                    continue;
+                }
+                let ad = if ad.is_empty() { uyg.clone() } else { ad };
+                liste.push((no as isize, ad, uyg));
+            }
+            CFRelease(dizi as _);
+        }
+        liste
+    }
+
+    fn goruntu(no: u32) -> Option<CGImage> {
+        // CGRectNull: pencerenin kendi sınırları.
+        let bos = CGRect::new(
+            &CGPoint::new(f64::INFINITY, f64::INFINITY),
+            &CGSize::new(0., 0.),
+        );
+        create_image(bos, PENCERE_DAHIL, no, CERCEVESIZ | NOMINAL)
+            .filter(|g| g.width() >= 4 && g.height() >= 4 && g.bits_per_pixel() == 32)
+    }
+
+    fn cift(g: &CGImage) -> (usize, usize) {
+        (g.width() & !1, g.height() & !1)
+    }
+
+    pub struct Yakalayici {
+        no: u32,
+        pub genislik: usize,
+        pub yukseklik: usize,
+        veri: Vec<u8>,
+        son_denetim: Instant,
+        iyi_var: bool,
+    }
+
+    impl Yakalayici {
+        pub fn yeni(h: isize) -> ResultType<Self> {
+            let no = h as u32;
+            let (genislik, yukseklik) = goruntu(no).map(|g| cift(&g)).unwrap_or((1280, 720));
+            let mut y = Self {
+                no,
+                genislik,
+                yukseklik,
+                veri: vec![0; genislik * yukseklik * 4],
+                son_denetim: Instant::now(),
+                iyi_var: false,
+            };
+            y.siyah();
+            Ok(y)
+        }
+
+        fn siyah(&mut self) {
+            self.veri.fill(0);
+            for p in self.veri.chunks_exact_mut(4) {
+                p[3] = 255;
+            }
+        }
+
+        /// Görüntüyü tampona kopyalar (BGRA). Boş/siyah görüntüde false.
+        fn kopyala(&mut self, g: &CGImage) -> bool {
+            let (w, h, satir) = (g.width(), g.height(), g.bytes_per_row());
+            let veri = g.data();
+            let b = veri.bytes();
+            let cw = w.min(self.genislik);
+            let ch = h.min(self.yukseklik);
+            if b.len() < (ch - 1) * satir + cw * 4 {
+                return false;
+            }
+            let dolu = (0..ch)
+                .step_by(7)
+                .any(|y| b[y * satir..y * satir + cw * 4].chunks_exact(4).step_by(13).any(|p| p[0] | p[1] | p[2] != 0));
+            if !dolu {
+                return false;
+            }
+            if cw < self.genislik || ch < self.yukseklik {
+                self.siyah();
+            }
+            let g4 = self.genislik * 4;
+            for y in 0..ch {
+                self.veri[y * g4..y * g4 + cw * 4].copy_from_slice(&b[y * satir..y * satir + cw * 4]);
+            }
+            for p in self.veri.chunks_exact_mut(4) {
+                p[3] = 255;
+            }
+            true
+        }
+    }
+
+    impl TraitCapturer for Yakalayici {
+        fn frame<'a>(&'a mut self, _timeout: std::time::Duration) -> io::Result<Frame<'a>> {
+            let g = goruntu(self.no);
+            if self.son_denetim.elapsed().as_millis() >= 500 {
+                self.son_denetim = Instant::now();
+                if secili() != Some(self.no as isize) {
+                    return Err(io::Error::new(io::ErrorKind::Other, "paylasilan pencere degisti"));
+                }
+                if let Some(g) = &g {
+                    if cift(g) != (self.genislik, self.yukseklik) {
+                        return Err(io::Error::new(io::ErrorKind::Other, "pencere boyutu degisti"));
+                    }
+                }
+            }
+            let tamam = g.map(|g| self.kopyala(&g)).unwrap_or(false);
+            if tamam {
+                self.iyi_var = true;
+            } else if !self.iyi_var {
+                self.siyah();
+            }
+            Ok(Frame::PixelBuffer(PixelBuffer::with_BGRA(
+                &self.veri,
+                self.genislik,
+                self.yukseklik,
+            )))
         }
 
         #[cfg(feature = "vram")]

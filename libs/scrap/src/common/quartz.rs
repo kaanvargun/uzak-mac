@@ -56,7 +56,7 @@ impl crate::TraitCapturer for Capturer {
                         crate::would_block_if_equal(&mut self.saved_raw_data, frame.inner())?;
                         frame.surface_to_bgra(self.height());
                         Ok(Frame::PixelBuffer(PixelBuffer {
-                            frame,
+                            kaynak: Kaynak::Yuzey(frame),
                             data: PhantomData,
                             width: self.width(),
                             height: self.height(),
@@ -74,16 +74,37 @@ impl crate::TraitCapturer for Capturer {
     }
 }
 
+// Uzak: tek pencere paylaşımı (uzak_pencere.rs) hazır BGRA bayt verir.
+enum Kaynak<'a> {
+    Yuzey(quartz::Frame),
+    Bayt(&'a [u8]),
+}
+
 pub struct PixelBuffer<'a> {
-    frame: quartz::Frame,
+    kaynak: Kaynak<'a>,
     data: PhantomData<&'a [u8]>,
     width: usize,
     height: usize,
 }
 
+impl<'a> PixelBuffer<'a> {
+    #[allow(non_snake_case)]
+    pub fn with_BGRA(data: &'a [u8], width: usize, height: usize) -> Self {
+        PixelBuffer {
+            kaynak: Kaynak::Bayt(data),
+            data: PhantomData,
+            width,
+            height,
+        }
+    }
+}
+
 impl<'a> crate::TraitPixelBuffer for PixelBuffer<'a> {
     fn data(&self) -> &[u8] {
-        &*self.frame
+        match &self.kaynak {
+            Kaynak::Yuzey(f) => &**f,
+            Kaynak::Bayt(b) => *b,
+        }
     }
 
     fn width(&self) -> usize {
@@ -95,9 +116,10 @@ impl<'a> crate::TraitPixelBuffer for PixelBuffer<'a> {
     }
 
     fn stride(&self) -> Vec<usize> {
-        let mut v = Vec::new();
-        v.push(self.frame.stride());
-        v
+        match &self.kaynak {
+            Kaynak::Yuzey(f) => vec![f.stride()],
+            Kaynak::Bayt(_) => vec![self.width * 4],
+        }
     }
 
     fn pixfmt(&self) -> Pixfmt {
