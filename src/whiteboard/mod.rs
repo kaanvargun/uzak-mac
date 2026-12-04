@@ -11,6 +11,8 @@ mod uz_katman;
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(target_os = "macos")]
+mod uz_mac;
 #[cfg(any(target_os = "windows", target_os = "linux"))]
 mod win_linux;
 

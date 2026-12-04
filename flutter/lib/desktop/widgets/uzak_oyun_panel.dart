@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_hbb/common.dart' show isWindows, isMacOS;
 import 'package:flutter_hbb/models/uzak_oyun_model.dart';
 
 const Color _ink = Color(0xFF2B2622);
@@ -153,7 +154,8 @@ class _UzakOyunPanelState extends State<UzakOyunPanel> {
         const SizedBox(height: 30),
         Center(child: Text('Yükleniyor…', style: _ys(16))),
       ]);
-    } else if (m.kalemAcik && (m.ekr == 'kalem' || m.ekr == 'sec')) {
+    } else if ((m.kalemAcik && (m.ekr == 'kalem' || m.ekr == 'sec')) ||
+        (!isWindows && m.ekr == 'kalem')) {
       govde = _kalemEkrani();
     } else {
       switch (m.ekr) {
@@ -342,16 +344,18 @@ class _UzakOyunPanelState extends State<UzakOyunPanel> {
         decoration: _kutu(r: 18),
         child: _seritCubugu(),
       ),
-      const SizedBox(height: 12),
+      const SizedBox(height: 10),
+      _Tahta(m: m, cizebilir: true),
+      const SizedBox(height: 8),
       Center(
-          child: Text('Ekran tıklamaları şimdi çizime gidiyor.',
+          child: Text(
+              (isWindows || isMacOS)
+                  ? 'Ekrana ya da bu tahtaya çiz. Sağ tık kalemi kapatır.'
+                  : 'Bu tahtaya çiz, izleyiciler görüntünün üstünde görür.',
+              textAlign: TextAlign.center,
               style: _ys(13, w: FontWeight.w600, c: const Color(0xFF5A5148)))),
-      const SizedBox(height: 12),
+      const SizedBox(height: 10),
       Center(child: _Dug('Kalemi kapat', renk: _pembe, ikon: Icons.close_rounded, onTap: () => m.kalemAc(false))),
-      const SizedBox(height: 6),
-      Center(
-          child: Text('Esc de kapatır',
-              style: _ys(12, w: FontWeight.w600, c: const Color(0xFF5A5148)))),
     ]);
   }
 
@@ -367,7 +371,7 @@ class _UzakOyunPanelState extends State<UzakOyunPanel> {
     final oT = ((m.onceki?['xox'] as Map?)?['tahta'] as List?)?.cast<int>();
     final String msg;
     if (rakip == null) {
-      msg = 'Bir izleyicinin oyuna katılmasını bekle';
+      msg = 'İzleyicilere çağrı gitti, katılmalarını bekle';
     } else if (bitti) {
       msg = hat != null ? (tahta[hat[0]] == 1 ? 'Kazandın!' : '$rakipAd kazandı!') : 'Berabere!';
     } else {
@@ -452,7 +456,7 @@ class _UzakOyunPanelState extends State<UzakOyunPanel> {
     String msg;
     Widget vs = const SizedBox.shrink();
     if (rakip == null) {
-      msg = 'Bir izleyicinin oyuna katılmasını bekle';
+      msg = 'İzleyicilere çağrı gitti, katılmalarını bekle';
     } else if (salliyor) {
       msg = 'Taş… kağıt… makas!';
       vs = _vs(0, 0, 'Sen', rakipAd, salla: true);
@@ -609,21 +613,22 @@ class _UzakOyunPanelState extends State<UzakOyunPanel> {
           child: Text('${c['kelime'] ?? ''}', style: _ys(24), textAlign: TextAlign.center),
         ),
         sure,
+        _Tahta(m: m, cizebilir: true),
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.all(8),
+          decoration: _kutu(r: 18),
+          child: _seritCubugu(),
+        ),
+        const SizedBox(height: 8),
         tah,
-        if (m.kalemAcik) ...[
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: _kutu(r: 18),
-            child: _seritCubugu(),
-          ),
-          const SizedBox(height: 8),
-        ],
         puanW,
         const SizedBox(height: 10),
         Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 8, children: [
-          m.kalemAcik
-              ? _Dug('Kalemi kapat', renk: _pembe, ikon: Icons.close_rounded, onTap: () => m.kalemAc(false))
-              : _Dug('Kalemi aç', renk: _sari, ikon: Icons.edit_rounded, onTap: () => m.kalemAc(true)),
+          if (isWindows || isMacOS)
+            m.kalemAcik
+                ? _Dug('Ekran kalemini kapat', renk: _pembe, ikon: Icons.close_rounded, onTap: () => m.kalemAc(false))
+                : _Dug('Ekrana çiz', renk: _sari, ikon: Icons.edit_rounded, onTap: () => m.kalemAc(true)),
           _Dug('Bitir', renk: Colors.white, onTap: () => m.eylem('ciz', 'bitir')),
         ]),
       ]);
@@ -648,6 +653,8 @@ class _UzakOyunPanelState extends State<UzakOyunPanel> {
             style: _ys(24).copyWith(letterSpacing: 2), textAlign: TextAlign.center),
       ),
       sure,
+      _Tahta(m: m, cizebilir: false),
+      const SizedBox(height: 8),
       tah,
       if (bildi)
         Center(child: Text('Bildin!', style: _ys(16, c: const Color(0xFF078A5F))))
@@ -1031,4 +1038,93 @@ class _KutuIkon extends CustomPainter {
 
   @override
   bool shouldRepaint(_KutuIkon o) => false;
+}
+
+
+/// Ortak tahta: herkesin çizgileri; paylaşan buradan da çizer (Mac'te tek yol).
+class _Tahta extends StatelessWidget {
+  final UzakOyunModel m;
+  final bool cizebilir;
+  const _Tahta({required this.m, required this.cizebilir});
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(builder: (context, bc) {
+      final w = bc.maxWidth;
+      final h = (w / m.oran).clamp(80.0, 420.0);
+      List<int> nokta(Offset p) => [
+            (p.dx / w * 1000).round().clamp(0, 1000),
+            (p.dy / h * 1000).round().clamp(0, 1000),
+          ];
+      return Container(
+        width: w,
+        height: h,
+        decoration: _kutu(r: 12, kenar: 2.5, gol: 0),
+        clipBehavior: Clip.antiAlias,
+        child: Listener(
+          behavior: HitTestBehavior.opaque,
+          onPointerDown: cizebilir
+              ? (e) {
+                  if (e.buttons != 1) return;
+                  final q = nokta(e.localPosition);
+                  m.tahtaBas(q[0], q[1]);
+                }
+              : null,
+          onPointerMove: cizebilir
+              ? (e) {
+                  if (e.buttons != 1) return;
+                  final q = nokta(e.localPosition);
+                  m.tahtaSur(q[0], q[1]);
+                }
+              : null,
+          onPointerUp: cizebilir ? (_) => m.tahtaBirak() : null,
+          onPointerCancel: cizebilir ? (_) => m.tahtaBirak() : null,
+          child: MouseRegion(
+            cursor: cizebilir ? SystemMouseCursors.precise : MouseCursor.defer,
+            child: CustomPaint(size: Size(w, h), painter: _TahtaPainter(m)),
+          ),
+        ),
+      );
+    });
+  }
+}
+
+class _TahtaPainter extends CustomPainter {
+  final UzakOyunModel m;
+  _TahtaPainter(this.m);
+  static const _kal = [3.0, 7.0, 13.0];
+
+  void _cizgi(Canvas cv, Size s, List<int> n, int r, int k) {
+    if (n.length < 2) return;
+    final p = Paint()
+      ..color = Color(kUzakKalemRenk[r.clamp(0, kUzakKalemRenk.length - 1)])
+      ..strokeWidth = math.max(1.5, _kal[k.clamp(0, 2)] * s.width / 900)
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..style = PaintingStyle.stroke;
+    Offset o(int i) => Offset(n[i] / 1000 * s.width, n[i + 1] / 1000 * s.height);
+    if (n.length == 2) {
+      cv.drawCircle(o(0), p.strokeWidth / 2, p..style = PaintingStyle.fill);
+      return;
+    }
+    final yol = Path()..moveTo(o(0).dx, o(0).dy);
+    for (var i = 2; i + 1 < n.length; i += 2) {
+      final q = o(i);
+      yol.lineTo(q.dx, q.dy);
+    }
+    cv.drawPath(yol, p);
+  }
+
+  @override
+  void paint(Canvas cv, Size s) {
+    final a = m.aktif;
+    for (final c in m.cizgiler.values) {
+      if (a != null && c['o'] == 0 && c['i'] == m.aktifNo) continue;
+      _cizgi(cv, s, c['n'] as List<int>, (c['r'] ?? 0) as int, (c['k'] ?? 1) as int);
+    }
+    if (a != null) _cizgi(cv, s, a, m.renk, m.kal);
+  }
+
+  @override
+  bool shouldRepaint(covariant _TahtaPainter old) => true;
 }

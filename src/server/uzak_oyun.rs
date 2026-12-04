@@ -557,6 +557,17 @@ pub fn isle(conn: i32, j: &str) {
             d.sure_denetle();
             let v = d.oyun_json(HOST);
             d.cm_e(&v);
+            // Paneldeki tahta (Mac'te tek çizim yeri): tüm çizgiler + ekran oranı.
+            let hepsi: Vec<Value> = d.cizgiler.iter().map(Durum::cizgi_json).collect();
+            let (w, h) = ekran_boyu();
+            d.cm_e(&json!({ "t": "hepsi", "c": hepsi, "w": w, "h": h }));
+        }
+        // Paylaşan oyun açtı: izleyicilere çağrı.
+        "davet" if conn == 0 => {
+            let oyun = v.get("oyun").and_then(|o| o.as_str()).unwrap_or("");
+            if matches!(oyun, "xox" | "tkm" | "ciz") {
+                d.izleyicilere(&json!({ "t": "davet", "oyun": oyun }));
+            }
         }
         // Paylaşanın kalemi (CM paneli ya da katman, Esc ile kapatınca): katmana ve panele.
         "hkalem" if conn == 0 => {
@@ -584,25 +595,34 @@ pub fn isle(conn: i32, j: &str) {
     }
 }
 
-/// Paylaşanın gerçek ekranındaki çizim katmanı (src/whiteboard, ayrı kullanıcı süreci). Yalnız Windows.
+fn ekran_boyu() -> (i64, i64) {
+    if let Ok(ds) = crate::server::display_service::try_get_displays() {
+        if let Some(e) = ds.iter().find(|e| e.is_primary()).or(ds.first()) {
+            return (e.width() as i64, e.height() as i64);
+        }
+    }
+    (16, 9)
+}
+
+/// Paylaşanın gerçek ekranındaki çizim katmanı (src/whiteboard, ayrı kullanıcı süreci). Windows ve Mac.
 mod katman {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     use serde_json::json;
     use serde_json::Value;
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     use std::sync::Mutex;
 
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     const ANAHTAR: &str = "uz";
 
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     lazy_static::lazy_static! {
         // (açıldı mı, bağlandı mı, paylaşanın son kalem ayarı). Bağlanana kadar olay yollanmaz:
         // whiteboard açılırken TX kilidini tutar, beklemek izle bağlantılarını durdururdu.
         static ref KATMAN: Mutex<(bool, bool, Value)> = Mutex::new((false, false, Value::Null));
     }
 
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     fn yolla(v: &Value) {
         crate::whiteboard::update_whiteboard(
             ANAHTAR.to_owned(),
@@ -610,7 +630,7 @@ mod katman {
         );
     }
 
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     fn ac() {
         let mut k = KATMAN.lock().unwrap();
         if !k.0 {
@@ -621,7 +641,7 @@ mod katman {
 
     /// Çizgi olayları (c/s/temizle) katmana da gider; ilk çizgide katman açılır.
     pub fn cizim(v: &Value) {
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         {
             let t = v.get("t").and_then(|t| t.as_str()).unwrap_or("");
             if !matches!(t, "c" | "s" | "temizle") {
@@ -634,12 +654,12 @@ mod katman {
                 yolla(v);
             }
         }
-        #[cfg(not(windows))]
+        #[cfg(not(any(windows, target_os = "macos")))]
         let _ = v;
     }
 
     pub fn kalem(v: &Value) {
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         {
             if v.get("acik").and_then(|x| x.as_bool()).unwrap_or(false) {
                 ac();
@@ -650,12 +670,12 @@ mod katman {
                 yolla(v);
             }
         }
-        #[cfg(not(windows))]
+        #[cfg(not(any(windows, target_os = "macos")))]
         let _ = v;
     }
 
     pub fn hazir(hepsi: Value) {
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         {
             let k = {
                 let mut k = KATMAN.lock().unwrap();
@@ -671,12 +691,12 @@ mod katman {
                 yolla(&k);
             }
         }
-        #[cfg(not(windows))]
+        #[cfg(not(any(windows, target_os = "macos")))]
         let _ = hepsi;
     }
 
     /// Paylaşılan alan: tek pencere paylaşımında pencere (katman kendisi izler), yoksa ana ekran.
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     fn alan() -> Value {
         let pencere = super::super::uzak_pencere::secili().unwrap_or(0);
         let (mut x, mut y, mut w, mut h) = (0, 0, 0, 0);
@@ -691,7 +711,7 @@ mod katman {
 
     /// Paylaşım kaynağı değişince (izleyici yeniden bağlanır) çizgiler doğru yere otursun.
     pub fn alan_yenile() {
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         if KATMAN.lock().unwrap().1 {
             yolla(&alan());
         }
@@ -699,7 +719,7 @@ mod katman {
 
     /// Son izleyici gidince katman kapanır.
     pub fn kapat() {
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         {
             let mut k = KATMAN.lock().unwrap();
             if k.0 {
