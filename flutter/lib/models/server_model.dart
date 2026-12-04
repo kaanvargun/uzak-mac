@@ -522,7 +522,7 @@ class ServerModel with ChangeNotifier {
     if (desktopType == DesktopType.cm) {
       if (_clients.isEmpty) {
         hideCmWindow();
-      } else if (!hideCm) {
+      } else if (!hideCm && _clients.any((c) => !c.sessiz)) {
         showCmWindow();
       }
     }
@@ -566,7 +566,7 @@ class ServerModel with ChangeNotifier {
         _clients.removeAt(index_disconnected);
         tabController.remove(index_disconnected);
       }
-      if (desktopType == DesktopType.cm && !hideCm) {
+      if (desktopType == DesktopType.cm && !hideCm && !client.sessiz) {
         showCmWindow();
       }
       scrollToBottom();
@@ -586,10 +586,10 @@ class ServerModel with ChangeNotifier {
         onTap: () {},
         page: desktop.buildConnectionCard(client)));
     Future.delayed(Duration.zero, () async {
-      if (!hideCm) windowOnTop(null);
+      if (!hideCm && !client.sessiz) windowOnTop(null);
     });
     // Only do the hidden task when on Desktop.
-    if (client.authorized && isDesktop) {
+    if (client.authorized && isDesktop && !client.sessiz) {
       cmHiddenTimer = Timer(const Duration(seconds: 3), () {
         if (!hideCm) windowManager.minimize();
         cmHiddenTimer = null;
@@ -826,6 +826,9 @@ class Client {
   bool privacyMode = false;
   bool disconnected = false;
   bool fromSwitch = false;
+
+  /// Uzak izle: kısa süre önce bağlı olan izleyici geri geldi; pencere öne gelmesin.
+  bool get sessiz => name.endsWith('​');
   bool inVoiceCall = false;
   bool incomingVoiceCall = false;
 

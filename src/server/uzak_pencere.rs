@@ -279,6 +279,76 @@ mod win {
         son_denetim: Instant,
         iyi_var: bool,
         wgc: Option<wgc::Wgc>,
+        // Pencere ön planda tam ekransa (film) monitör yakalanır: PrintWindow/WGC SYSTEM
+        // altında tam ekran donanım videoyu siyah verir, ekran yakalama vermez.
+        ekran: Option<scrap::Capturer>,
+    }
+
+    /// Pencere bulunduğu monitörü tamamen kaplıyor ve orada en üstteyse monitörün sol-üst köşesi
+    /// (ikinci monitörde ön planda olmayan tam ekran film de sayılır).
+    fn tam_ekran(h: HWND) -> Option<(i32, i32)> {
+        unsafe {
+            if IsWindowVisible(h) == 0 || IsIconic(h) != 0 {
+                return None;
+            }
+            let mut r: RECT = mem::zeroed();
+            if GetWindowRect(h, &mut r) == 0 {
+                return None;
+            }
+            let mon = MonitorFromWindow(h, MONITOR_DEFAULTTONULL);
+            if mon.is_null() {
+                return None;
+            }
+            let mut mi: MONITORINFO = mem::zeroed();
+            mi.cbSize = mem::size_of::<MONITORINFO>() as u32;
+            if GetMonitorInfoW(mon, &mut mi) == 0 {
+                return None;
+            }
+            let m = mi.rcMonitor;
+            if !(r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom) {
+                return None;
+            }
+            // Üstünde başka pencere varsa monitör görüntüsü onu da gösterirdi.
+            let (gx, gy) = ((m.right - m.left) / 8, (m.bottom - m.top) / 8);
+            let noktalar = [
+                ((m.left + m.right) / 2, (m.top + m.bottom) / 2),
+                (m.left + gx, m.top + gy),
+                (m.right - gx, m.top + gy),
+                (m.left + gx, m.bottom - gy),
+                (m.right - gx, m.bottom - gy),
+            ];
+            noktalar
+                .iter()
+                .all(|&(x, y)| GetAncestor(WindowFromPoint(POINT { x, y }), GA_ROOT) == h)
+                .then_some((m.left, m.top))
+        }
+    }
+
+    fn ekran_yakalayici(kose: (i32, i32)) -> Option<scrap::Capturer> {
+        let Some(d) = scrap::Display::all()
+            .ok()
+            .and_then(|v| v.into_iter().find(|d| d.origin() == kose))
+        else {
+            hbb_common::throttled_log!(
+                std::time::Duration::from_secs(60),
+                warn,
+                "uzak pencere: tam ekran monitoru bulunamadi {:?}",
+                kose
+            );
+            return None;
+        };
+        match scrap::Capturer::new(d) {
+            #[allow(unused_mut)]
+            Ok(mut c) => {
+                #[cfg(feature = "vram")]
+                c.set_output_texture(false);
+                Some(c)
+            }
+            Err(e) => {
+                hbb_common::log::warn!("uzak pencere: tam ekran yakalama kurulamadi: {e}");
+                None
+            }
+        }
     }
 
     unsafe impl Send for Yakalayici {}
@@ -332,9 +402,13 @@ mod win {
                     eski,
                     bit: bit as *mut u8,
                     veri: vec![0; genislik * yukseklik * 4],
-                    son_denetim: Instant::now(),
+                    // İlk karede hemen denetle (tam ekran film ilk karede siyah gitmesin).
+                    son_denetim: Instant::now()
+                        .checked_sub(std::time::Duration::from_secs(1))
+                        .unwrap_or_else(Instant::now),
                     iyi_var: false,
                     wgc,
+                    ekran: None,
                 })
             }
         }
@@ -403,12 +477,17 @@ mod win {
     }
 
     impl TraitCapturer for Yakalayici {
-        fn frame<'a>(&'a mut self, _timeout: std::time::Duration) -> io::Result<Frame<'a>> {
+        fn frame<'a>(&'a mut self, timeout: std::time::Duration) -> io::Result<Frame<'a>> {
             // Seçim değiştiyse ya da pencere boyutu değiştiyse servis yeniden kurulur (yeni boyut).
             if self.son_denetim.elapsed().as_millis() >= 500 {
                 self.son_denetim = Instant::now();
                 if secili() != Some(self.hwnd as isize) {
                     return Err(io::Error::new(io::ErrorKind::Other, "paylasilan pencere degisti"));
+                }
+                if self.wgc.is_none() && self.ekran.is_none() {
+                    if let Some(kose) = tam_ekran(self.hwnd) {
+                        self.ekran = ekran_yakalayici(kose);
+                    }
                 }
                 if let Some(w) = &self.wgc {
                     if w.boyut != (self.genislik, self.yukseklik) {
@@ -422,6 +501,44 @@ mod win {
                 {
                     return Err(io::Error::new(io::ErrorKind::Other, "pencere boyutu degisti"));
                 }
+            }
+            // Başka pencere öne gelince bir kare bile sızmasın: her karede denetle.
+            if self.ekran.is_some() && tam_ekran(self.hwnd).is_none() {
+                self.ekran = None;
+            }
+            if let Some(c) = self.ekran.as_mut() {
+                let (g, y, veri) = (self.genislik, self.yukseklik, &mut self.veri);
+                let mut bozuk = false;
+                match c.frame(timeout) {
+                    Ok(Frame::PixelBuffer(p)) => {
+                        use scrap::TraitPixelBuffer;
+                        let (pg, py, ps) = (p.width().min(g), p.height().min(y), p.stride());
+                        let adim = ps.first().copied().unwrap_or(p.width() * 4);
+                        let kaynak = p.data();
+                        for satir in 0..py {
+                            let k = &kaynak[satir * adim..satir * adim + pg * 4];
+                            veri[satir * g * 4..satir * g * 4 + pg * 4].copy_from_slice(k);
+                        }
+                        for px in veri.chunks_exact_mut(4) {
+                            px[3] = 255;
+                        }
+                        self.iyi_var = true;
+                    }
+                    Ok(_) => {}
+                    Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
+                    Err(_) => bozuk = true,
+                }
+                if bozuk {
+                    self.ekran = None;
+                }
+                if !self.iyi_var {
+                    self.siyah();
+                }
+                return Ok(Frame::PixelBuffer(PixelBuffer::with_BGRA(
+                    &self.veri,
+                    self.genislik,
+                    self.yukseklik,
+                )));
             }
             if let Some(w) = self.wgc.as_mut() {
                 // Windows Graphics Capture: pencere arkada kalsa da canlı. Yeni kare yoksa

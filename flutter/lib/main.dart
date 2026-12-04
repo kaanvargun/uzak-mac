@@ -291,10 +291,11 @@ void runConnectionManagerScreen() async {
   );
   final hide = await bind.cmGetConfig(name: "hide_cm") == 'true';
   gFFI.serverModel.hideCm = hide;
-  if (hide) {
-    await hideCmWindow(isStartup: true);
-  } else {
-    await showCmWindow(isStartup: true);
+  // Uzak: pencere gizli başlar; ilk (sessiz olmayan) bağlantı gelince gösterilir. Böylece
+  // yeniden bağlanan izleyici paylaşanın tam ekranını bozmaz.
+  await hideCmWindow(isStartup: true);
+  if (!hide && gFFI.serverModel.clients.any((c) => !c.sessiz)) {
+    await showCmWindow();
   }
   setResizable(false);
   // Start the uni links handler and redirect links to Native, not for Flutter.
@@ -326,6 +327,8 @@ showCmWindow({bool isStartup = false}) async {
       await windowManager.setSizeAlignment(
           kConnectionManagerWindowSizeClosedChat, Alignment.topRight);
       windowOnTop(null);
+      // Uzak: pencere artık gizli başlıyor; eski açılıştaki alwaysOnTop burada verilir.
+      windowManager.setAlwaysOnTop(true);
     }
   }
 }

@@ -363,6 +363,8 @@ class FfiModel with ChangeNotifier {
         parent.target?.chatModel
             .receive(ChatModel.clientModeID, evt['text'] ?? '');
       } else if (name == 'chat_server_mode') {
+        // Oyun/kalem mesajları sohbete düşmesin, pencereyi öne getirmesin.
+        if ((evt['text'] ?? '').toString().startsWith('uz')) return;
         parent.target?.chatModel
             .receive(int.parse(evt['id'] as String), evt['text'] ?? '');
       } else if (name == 'terminal_response') {

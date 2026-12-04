@@ -22,6 +22,35 @@ lazy_static::lazy_static! {
     // Bağlantı kimliği -> izleyicinin (web) ID'si. P2P'ye geçerken aynı izleyici kısa süre iki
     // bağlantıyla görünür; sınır farklı ID sayısına göre uygulanır.
     static ref IZLEYICILER: Mutex<HashMap<i32, String>> = Default::default();
+    // İzleyici ID'si -> en son ne zaman bağlıydı. Kısa süre içinde geri gelen izleyici
+    // paylaşanın ekranında yeniden pencere açtırmasın diye.
+    static ref SON_GORULME: Mutex<HashMap<String, Instant>> = Default::default();
+    // Bağlantı kimliği -> SON_GORULME anahtarı (tarayıcının kalıcı cihaz kimliği).
+    static ref CIHAZLAR: Mutex<HashMap<i32, String>> = Default::default();
+}
+
+/// Yeniden bağlanma sayılacak süre.
+const SESSIZ_SURE: Duration = Duration::from_secs(30 * 60);
+
+/// Bu izleyici az önce de bağlıydıysa (ya da şu an başka bağlantıyla bağlıysa) true.
+/// `cihaz`: web izleyicinin kalıcı kimliği (LoginRequest.hwid); web ID her bağlantıda yenilenir.
+pub fn yeniden_mi(conn_id: i32, izleyici_id: &str, cihaz: &[u8]) -> bool {
+    let anahtar = if cihaz.is_empty() {
+        izleyici_id.to_owned()
+    } else {
+        cihaz.iter().take(32).map(|b| format!("{b:02x}")).collect()
+    };
+    let simdi_bagli = IZLEYICILER
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|(c, i)| *c != conn_id && i == izleyici_id);
+    let mut son = SON_GORULME.lock().unwrap();
+    son.retain(|_, t| t.elapsed() < SESSIZ_SURE);
+    let yakin = son.contains_key(&anahtar);
+    son.insert(anahtar.clone(), Instant::now());
+    CIHAZLAR.lock().unwrap().insert(conn_id, anahtar);
+    simdi_bagli || yakin
 }
 
 /// Bu kadar bekleyen kare izleyicinin hattının tıkandığını gösterir.
@@ -137,6 +166,10 @@ pub fn kare_beklemesi_bitti(gonderilen: &HashSet<i32>, alinan: &HashSet<i32>) ->
 impl Drop for Izleyici {
     fn drop(&mut self) {
         IZLEYICILER.lock().unwrap().remove(&self.conn_id);
+        if let Some(k) = CIHAZLAR.lock().unwrap().remove(&self.conn_id) {
+            SON_GORULME.lock().unwrap().insert(k, Instant::now());
+        }
+        super::uzak_oyun::ayril(self.conn_id);
     }
 }
 
