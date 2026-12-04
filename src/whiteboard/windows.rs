@@ -72,14 +72,36 @@ pub(super) fn create_event_loop() -> ResultType<()> {
     let mut ripples: Vec<Ripple> = Vec::new();
     let mut last_cursors: HashMap<String, Cursor> = HashMap::new();
     let mut resized = final_size.is_none();
+    let mut uz = super::uz_katman::UzKatman::default();
+    let mut kirli = true;
+    let mut fare = (0f64, 0f64);
 
     event_loop.run(move |event, _, control_flow| {
-        *control_flow = ControlFlow::Poll;
+        // Uzak: yalnız değişiklik/animasyon varken çiz (eskiden her an tam ekran çiziliyordu).
+        *control_flow = if !ripples.is_empty() || kirli {
+            ControlFlow::Poll
+        } else if uz.aktif() {
+            ControlFlow::WaitUntil(Instant::now() + std::time::Duration::from_millis(100))
+        } else {
+            ControlFlow::Wait
+        };
 
         match event {
             Event::WindowEvent { event, .. } => match event {
                 WindowEvent::CloseRequested => {
                     *control_flow = ControlFlow::Exit;
+                }
+                WindowEvent::CursorMoved { position, .. } => {
+                    fare = (position.x, position.y);
+                    kirli |= uz.fare(position.x, position.y);
+                }
+                WindowEvent::MouseInput { state, button, .. } => {
+                    kirli |= uz.tus(
+                        button == tao::event::MouseButton::Left,
+                        state == tao::event::ElementState::Pressed,
+                        fare.0,
+                        fare.1,
+                    );
                 }
                 _ => {}
             },
@@ -200,13 +222,19 @@ pub(super) fn create_event_loop() -> ResultType<()> {
                     }
                 }
 
+                uz.ciz(&mut pixmap, &window, face.as_ref());
                 if let Err(e) = buffer.present() {
                     log::error!("Failed to present surface: {}", e);
                     return;
                 }
+                kirli = false;
             }
             Event::MainEventsCleared => {
-                window.request_redraw();
+                uz.gonder_bekleyen(false);
+                // Tek pencere paylaşımında pencere oynayabilir: çizgiler onunla gelsin.
+                if kirli || !ripples.is_empty() || (uz.pencere_var() && uz.aktif()) {
+                    window.request_redraw();
+                }
             }
             Event::UserEvent((k, evt)) => match evt {
                 CustomEvent::Cursor(cursor) => {
@@ -218,6 +246,10 @@ pub(super) fn create_event_loop() -> ResultType<()> {
                         });
                     }
                     last_cursors.insert(k, cursor);
+                    kirli = true;
+                }
+                CustomEvent::Uz(j) => {
+                    kirli |= uz.olay(&j, &window);
                 }
                 CustomEvent::Exit => {
                     *control_flow = ControlFlow::Exit;

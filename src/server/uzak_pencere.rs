@@ -317,9 +317,19 @@ mod win {
                 (m.left + gx, m.bottom - gy),
                 (m.right - gx, m.bottom - gy),
             ];
-            noktalar
-                .iter()
-                .all(|&(x, y)| GetAncestor(WindowFromPoint(POINT { x, y }), GA_ROOT) == h)
+            // Uzak çizim katmanı (yakalamaya girmez) ve köşedeki küçük bir pencere (Uzak paneli)
+            // engel sayılmaz: orta nokta + köşelerin en az üçü.
+            let bizim = |x: i32, y: i32| {
+                let k = GetAncestor(WindowFromPoint(POINT { x, y }), GA_ROOT);
+                if k == h {
+                    return true;
+                }
+                let mut ad = [0u16; 32];
+                let n = GetWindowTextW(k, ad.as_mut_ptr(), ad.len() as i32).max(0) as usize;
+                String::from_utf16_lossy(&ad[..n]) == "RustDesk whiteboard"
+            };
+            let (orta, koseler) = noktalar.split_first()?;
+            (bizim(orta.0, orta.1) && koseler.iter().filter(|&&(x, y)| bizim(x, y)).count() >= 3)
                 .then_some((m.left, m.top))
         }
     }
