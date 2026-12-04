@@ -236,6 +236,16 @@ async fn start_whiteboard_() -> ResultType<()> {
                     }
                 }
             },
+            // Uzak: paylaşanın katmanda çizdikleri (kalem açıkken) oyun durumuna.
+            res = stream.next() => {
+                match res {
+                    Ok(Some(Data::Whiteboard((_, CustomEvent::Uz(j))))) => {
+                        crate::server::uzak_oyun::isle(0, &j);
+                    }
+                    Ok(Some(_)) => {}
+                    _ => bail!("whiteboard ipc closed"),
+                }
+            }
             _ = timer.tick() => {
                 let mut conns = CONNS.write().unwrap();
                 for (k, conn) in conns.iter_mut() {

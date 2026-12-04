@@ -190,7 +190,7 @@ fn start_auto_update_check_(rx_msg: Receiver<UpdateMsg>) {
 }
 
 /// Uzak surumu: her yayinda bir artir (src\yayinla.ps1 okur); uzak-surum.json "surum" ile karsilastirilir.
-pub const UZAK_SURUM: u32 = 28;
+pub const UZAK_SURUM: u32 = 29;
 const UZAK_SURUM_URL: &str = "https://uzak.vargun.net/indir/uzak-surum.json";
 
 #[derive(serde_derive::Deserialize)]

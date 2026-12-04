@@ -126,6 +126,7 @@ impl Durum {
         if let Some(k) = self.kanallar.values().next() {
             k.cm.send(ipc::Data::ChatMessage { text: metin(v) }).ok();
         }
+        katman::cizim(v);
     }
 
     fn cizgi_json(c: &Cizgi) -> Value {
@@ -211,7 +212,7 @@ impl Durum {
 
     fn sure_denetle(&mut self) -> bool {
         if self.ciz.bitis.is_some_and(|b| Instant::now() >= b) {
-            self.tur_bitir("⏰ Süre bitti!");
+            self.tur_bitir("Süre bitti!");
             return true;
         }
         false
@@ -278,6 +279,7 @@ pub fn katil(id: i32, conn: ConnInner, cm: UnboundedSender<ipc::Data>, kimlik: S
     let hepsi: Vec<Value> = d.cizgiler.iter().map(Durum::cizgi_json).collect();
     d.izleyiciye(id, &json!({ "t": "hepsi", "c": hepsi }));
     d.oyun_yay();
+    katman::alan_yenile();
 }
 
 pub fn ayril(id: i32) {
@@ -293,6 +295,7 @@ pub fn ayril(id: i32) {
         d.tur_bitir("Çizen ayrıldı.");
     }
     if d.kanallar.is_empty() {
+        katman::kapat();
         let sonraki = d.sonraki;
         *d = Durum { sonraki, ..Default::default() };
         return;
@@ -555,8 +558,159 @@ pub fn isle(conn: i32, j: &str) {
             let v = d.oyun_json(HOST);
             d.cm_e(&v);
         }
+        // Paylaşanın kalemi (CM paneli ya da katman, Esc ile kapatınca): katmana ve panele.
+        "hkalem" if conn == 0 => {
+            let acik = v.get("acik").and_then(|x| x.as_bool()).unwrap_or(false);
+            let k = json!({
+                "t": "kalem",
+                "acik": acik,
+                "r": sayi("r").unwrap_or(0).min(5),
+                "k": sayi("k").unwrap_or(1).min(2),
+                "silgi": v.get("silgi").and_then(|x| x.as_bool()).unwrap_or(false),
+            });
+            katman::kalem(&k);
+            // Katmandan (sağ tık) kapanınca panel de görsün.
+            if let Some(kn) = d.kanallar.values().next() {
+                let p = json!({ "t": "hkalem", "acik": acik });
+                kn.cm.send(ipc::Data::ChatMessage { text: metin(&p) }).ok();
+            }
+        }
+        // Katman süreci açıldı: elindeki her şeyi ver.
+        "katman_hazir" if conn == 0 => {
+            let hepsi: Vec<Value> = d.cizgiler.iter().map(Durum::cizgi_json).collect();
+            katman::hazir(json!({ "t": "hepsi", "c": hepsi }));
+        }
         _ => {}
     }
+}
+
+/// Paylaşanın gerçek ekranındaki çizim katmanı (src/whiteboard, ayrı kullanıcı süreci). Yalnız Windows.
+mod katman {
+    #[cfg(windows)]
+    use serde_json::json;
+    use serde_json::Value;
+    #[cfg(windows)]
+    use std::sync::Mutex;
+
+    #[cfg(windows)]
+    const ANAHTAR: &str = "uz";
+
+    #[cfg(windows)]
+    lazy_static::lazy_static! {
+        // (açıldı mı, bağlandı mı, paylaşanın son kalem ayarı). Bağlanana kadar olay yollanmaz:
+        // whiteboard açılırken TX kilidini tutar, beklemek izle bağlantılarını durdururdu.
+        static ref KATMAN: Mutex<(bool, bool, Value)> = Mutex::new((false, false, Value::Null));
+    }
+
+    #[cfg(windows)]
+    fn yolla(v: &Value) {
+        crate::whiteboard::update_whiteboard(
+            ANAHTAR.to_owned(),
+            crate::whiteboard::CustomEvent::Uz(v.to_string()),
+        );
+    }
+
+    #[cfg(windows)]
+    fn ac() {
+        let mut k = KATMAN.lock().unwrap();
+        if !k.0 {
+            k.0 = true;
+            crate::whiteboard::register_whiteboard(ANAHTAR.to_owned());
+        }
+    }
+
+    /// Çizgi olayları (c/s/temizle) katmana da gider; ilk çizgide katman açılır.
+    pub fn cizim(v: &Value) {
+        #[cfg(windows)]
+        {
+            let t = v.get("t").and_then(|t| t.as_str()).unwrap_or("");
+            if !matches!(t, "c" | "s" | "temizle") {
+                return;
+            }
+            if t == "c" {
+                ac();
+            }
+            if KATMAN.lock().unwrap().1 {
+                yolla(v);
+            }
+        }
+        #[cfg(not(windows))]
+        let _ = v;
+    }
+
+    pub fn kalem(v: &Value) {
+        #[cfg(windows)]
+        {
+            if v.get("acik").and_then(|x| x.as_bool()).unwrap_or(false) {
+                ac();
+            }
+            let mut k = KATMAN.lock().unwrap();
+            k.2 = v.clone();
+            if k.1 {
+                yolla(v);
+            }
+        }
+        #[cfg(not(windows))]
+        let _ = v;
+    }
+
+    pub fn hazir(hepsi: Value) {
+        #[cfg(windows)]
+        {
+            let k = {
+                let mut k = KATMAN.lock().unwrap();
+                if !k.0 {
+                    return;
+                }
+                k.1 = true;
+                k.2.clone()
+            };
+            yolla(&hepsi);
+            yolla(&alan());
+            if !k.is_null() {
+                yolla(&k);
+            }
+        }
+        #[cfg(not(windows))]
+        let _ = hepsi;
+    }
+
+    /// Paylaşılan alan: tek pencere paylaşımında pencere (katman kendisi izler), yoksa ana ekran.
+    #[cfg(windows)]
+    fn alan() -> Value {
+        let pencere = super::super::uzak_pencere::secili().unwrap_or(0);
+        let (mut x, mut y, mut w, mut h) = (0, 0, 0, 0);
+        if let Ok(ds) = crate::server::display_service::try_get_displays() {
+            if let Some(e) = ds.iter().find(|e| e.is_primary()).or(ds.first()) {
+                (x, y) = (e.origin().0, e.origin().1);
+                (w, h) = (e.width() as i32, e.height() as i32);
+            }
+        }
+        json!({ "t": "alan", "hwnd": pencere, "x": x, "y": y, "w": w, "h": h })
+    }
+
+    /// Paylaşım kaynağı değişince (izleyici yeniden bağlanır) çizgiler doğru yere otursun.
+    pub fn alan_yenile() {
+        #[cfg(windows)]
+        if KATMAN.lock().unwrap().1 {
+            yolla(&alan());
+        }
+    }
+
+    /// Son izleyici gidince katman kapanır.
+    pub fn kapat() {
+        #[cfg(windows)]
+        {
+            let mut k = KATMAN.lock().unwrap();
+            if k.0 {
+                k.0 = false;
+                k.1 = false;
+                k.2 = Value::Null;
+                crate::whiteboard::unregister_whiteboard(ANAHTAR.to_owned());
+            }
+        }
+    }
+
 }
 
 #[cfg(test)]

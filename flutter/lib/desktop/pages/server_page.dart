@@ -18,6 +18,8 @@ import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../common.dart';
 import '../../common/widgets/chat_page.dart';
+import '../widgets/uzak_oyun_panel.dart';
+import '../../models/uzak_oyun_model.dart';
 import '../../models/file_model.dart';
 import '../../models/platform_model.dart';
 import '../../models/server_model.dart';
@@ -146,6 +148,7 @@ class ConnectionManagerState extends State<ConnectionManager>
       }
     };
     gFFI.chatModel.isConnManager = true;
+    gFFI.chatModel.addListener(gUzakOyun.yanSayfaDegisti);
   }
 
   @override
@@ -169,6 +172,7 @@ class ConnectionManagerState extends State<ConnectionManager>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    gFFI.chatModel.removeListener(gUzakOyun.yanSayfaDegisti);
     super.dispose();
   }
 
@@ -277,6 +281,23 @@ class ConnectionManagerState extends State<ConnectionManager>
   }
 
   Widget buildSidePage() {
+    return AnimatedBuilder(
+      animation: gUzakOyun,
+      builder: (_, __) {
+        if (gUzakOyun.panelAcik) {
+          if (gUzakOyun.izleyiciId == null) {
+            WidgetsBinding.instance
+                .addPostFrameCallback((_) => gUzakOyun.panelAc(false));
+          } else {
+            return UzakOyunPanel();
+          }
+        }
+        return _buildChatSidePage();
+      },
+    );
+  }
+
+  Widget _buildChatSidePage() {
     final selected = gFFI.serverModel.tabController.state.value.selected;
     if (selected < 0 || selected >= gFFI.serverModel.clients.length) {
       return Offstage();
@@ -554,6 +575,14 @@ class _CmHeaderState extends State<_CmHeader>
               ],
             ),
           ),
+          if (client.authorized && UzakOyunModel.izleyiciMi(client))
+            AnimatedBuilder(
+              animation: gUzakOyun,
+              builder: (_, __) => UzakKutuDugmesi(
+                aktif: gUzakOyun.panelAcik,
+                onTap: () => gUzakOyun.panelAc(!gUzakOyun.panelAcik),
+              ),
+            ).marginOnly(right: 4),
           Offstage(
             offstage: !client.authorized ||
                 (client.type_() != ClientType.remote &&

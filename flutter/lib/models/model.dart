@@ -14,6 +14,7 @@ import 'package:flutter_hbb/common/widgets/peers_view.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/models/ab_model.dart';
 import 'package:flutter_hbb/models/chat_model.dart';
+import 'package:flutter_hbb/models/uzak_oyun_model.dart';
 import 'package:flutter_hbb/models/cm_file_model.dart';
 import 'package:flutter_hbb/models/file_model.dart';
 import 'package:flutter_hbb/models/group_model.dart';
@@ -364,7 +365,11 @@ class FfiModel with ChangeNotifier {
             .receive(ChatModel.clientModeID, evt['text'] ?? '');
       } else if (name == 'chat_server_mode') {
         // Oyun/kalem mesajları sohbete düşmesin, pencereyi öne getirmesin.
-        if ((evt['text'] ?? '').toString().startsWith('uz')) return;
+        final uzText = (evt['text'] ?? '').toString();
+        if (uzText.startsWith('uz')) {
+          gUzakOyun.metin(uzText);
+          return;
+        }
         parent.target?.chatModel
             .receive(int.parse(evt['id'] as String), evt['text'] ?? '');
       } else if (name == 'terminal_response') {

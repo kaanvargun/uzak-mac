@@ -5,6 +5,8 @@ mod server;
 
 #[cfg(target_os = "windows")]
 mod windows;
+#[cfg(target_os = "windows")]
+mod uz_katman;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
@@ -28,6 +30,8 @@ pub enum CustomEvent {
     Cursor(Cursor),
     Clear,
     Exit,
+    // Uzak izle kalemi: uzak_oyun.rs <-> katman JSON'u (iki yönde).
+    Uz(String),
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]

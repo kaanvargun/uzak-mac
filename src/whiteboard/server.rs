@@ -18,6 +18,9 @@ use tao::event_loop::EventLoopProxy;
 use winit::event_loop::EventLoopProxy;
 
 lazy_static! {
+    // Uzak: katmandan sunucuya giden JSON (paylaşanın kalemi).
+    pub(super) static ref UZ_GERI: std::sync::Mutex<Option<tokio::sync::mpsc::UnboundedSender<String>>> =
+        std::sync::Mutex::new(None);
     pub(super) static ref EVENT_PROXY: RwLock<Option<EventLoopProxy<(String, CustomEvent)>>> =
         RwLock::new(None);
 }
@@ -76,8 +79,14 @@ pub(super) async fn start_ipc(mut rx_exit: UnboundedReceiver<()>) {
 }
 
 async fn handle_new_stream(mut conn: Connection) {
+    let (tx_geri, mut rx_geri) = tokio::sync::mpsc::unbounded_channel::<String>();
+    tx_geri.send(r#"{"t":"katman_hazir"}"#.to_owned()).ok();
+    UZ_GERI.lock().unwrap().replace(tx_geri);
     loop {
         tokio::select! {
+            Some(j) = rx_geri.recv() => {
+                allow_err!(conn.send(&Data::Whiteboard(("uz".to_owned(), CustomEvent::Uz(j)))).await);
+            }
             res = conn.next() => {
                 match res {
                     Err(err) => {
