@@ -792,6 +792,10 @@ impl Connection {
                                 break;
                             }
                         }
+                        ipc::Data::ChatMessage{text} if text.starts_with(super::uzak_oyun::ONEK) => {
+                            // Paylaşanın kalem/oyun mesajı (CM penceresi).
+                            super::uzak_oyun::isle(0, &text[super::uzak_oyun::ONEK.len()..]);
+                        }
                         ipc::Data::ChatMessage{text} => {
                             let mut misc = Misc::new();
                             misc.set_chat_message(ChatMessage {
@@ -2413,9 +2417,19 @@ impl Connection {
         if !self.send_logon_response_and_keep_alive().await {
             return false;
         }
+        super::uzak_oyun::katil(
+            self.inner.id(),
+            self.inner.clone(),
+            self.tx_to_cm.clone(),
+            self.lr.my_id.clone(),
+            self.lr.my_name.clone(),
+        );
+        // Yeniden bağlanan izleyici paylaşanın ekranında pencere açtırmasın (CM bunu
+        // addaki görünmez U+200B işaretinden anlar).
+        let sessiz = super::uzak_izle::yeniden_mi(self.inner.id(), &self.lr.my_id, &self.lr.hwid);
         self.try_start_cm(
             self.lr.my_id.clone(),
-            format!("{} (izliyor)", self.lr.my_name),
+            format!("{} (izliyor){}", self.lr.my_name, if sessiz { "\u{200B}" } else { "" }),
             self.authorized,
         );
         true
@@ -4037,6 +4051,11 @@ impl Connection {
                         if !self.view_camera {
                             self.toggle_privacy_mode(t).await;
                         }
+                    }
+                    Some(misc::Union::ChatMessage(c))
+                        if self.uzak_izle.is_some() && c.text.starts_with(super::uzak_oyun::ONEK) =>
+                    {
+                        super::uzak_oyun::isle(self.inner.id(), &c.text[super::uzak_oyun::ONEK.len()..]);
                     }
                     Some(misc::Union::ChatMessage(c)) => {
                         self.send_to_cm(ipc::Data::ChatMessage { text: c.text });

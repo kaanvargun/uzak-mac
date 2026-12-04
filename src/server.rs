@@ -77,6 +77,7 @@ mod oyun_esleme;
 mod uzak_webrtc;
 mod uzak_izle;
 pub mod uzak_pencere;
+pub mod uzak_oyun;
 #[cfg(windows)]
 mod oyun_tunel;
 pub(crate) mod port_forward_mux;
