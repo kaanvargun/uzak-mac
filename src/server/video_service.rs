@@ -598,7 +598,7 @@ fn get_capturer(
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn get_capturer_pencere() -> ResultType<CapturerInfo> {
     let (capturer, width, height) = super::uzak_pencere::yakalayici()?;
     let privacy_mode_id = get_privacy_mode_conn_id().unwrap_or(INVALID_PRIVACY_MODE_CONN_ID);
@@ -614,9 +614,9 @@ fn get_capturer_pencere() -> ResultType<CapturerInfo> {
     })
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 fn get_capturer_pencere() -> ResultType<CapturerInfo> {
-    bail!("pencere paylasimi yalniz Windows'ta")
+    bail!("pencere paylasimi yalniz Windows ve Mac'te")
 }
 
 fn run(vs: VideoService) -> ResultType<()> {

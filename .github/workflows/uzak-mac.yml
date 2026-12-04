@@ -125,6 +125,17 @@ jobs:
           done
           exit $kotu
 
+      - name: Launch smoke test
+        run: |
+          APP=$(ls -d ./flutter/build/macos/Build/Products/Release/*.app | head -1)
+          EXE=$(/usr/libexec/PlistBuddy -c "Print CFBundleExecutable" "$APP/Contents/Info.plist")
+          "$APP/Contents/MacOS/$EXE" --version > acilis.txt 2>&1 &
+          pid=$!
+          sleep 20
+          kill $pid 2>/dev/null || true
+          cat acilis.txt
+          if grep -E "dyld|Library not loaded|image not found|Symbol not found" acilis.txt; then exit 1; fi
+
       - name: Sign, dmg, notarize
         env:
           IDENTITY: ${{ secrets.MACOS_CODESIGN_IDENTITY }}
