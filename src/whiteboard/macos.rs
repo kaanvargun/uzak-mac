@@ -242,10 +242,17 @@ pub(super) fn create_event_loop() -> ResultType<()> {
     let mut map_cursor_text: HashMap<(String, u32), CoreGraphicsTextLayout> = HashMap::new();
     let mut uz = super::uz_mac::UzMac::default();
     let mut uz_gizlendi = false;
+    let mut uz_son_ciz = Instant::now();
     let mut fare = (0.0f64, 0.0f64);
 
     event_loop.run(move |event, _, control_flow| {
-        *control_flow = ControlFlow::Poll;
+        // Uzak katmanı açıkken Poll + her turda yeniden çizim tam ekranı durmadan boyuyor, Mac'in ekran
+        // yakalamasını aksatıp izleyicide donmaya yol açıyordu (2026-12-05): 33 ms'de bir uyan, gerekince çiz.
+        *control_flow = if uz_gizlendi {
+            ControlFlow::WaitUntil(Instant::now() + std::time::Duration::from_millis(33))
+        } else {
+            ControlFlow::Poll
+        };
 
         match event {
             Event::NewEvents(StartCause::Init) => {
@@ -300,6 +307,23 @@ pub(super) fn create_event_loop() -> ResultType<()> {
             }
             Event::MainEventsCleared => {
                 uz.gonder_bekleyen(false);
+                if uz_gizlendi {
+                    let dalga = window_ripples.values().any(|r| !r.is_empty());
+                    let aralik = if uz.kirli || dalga {
+                        Some(33)
+                    } else if uz.dolu() {
+                        Some(150)
+                    } else {
+                        None
+                    };
+                    match aralik {
+                        Some(ms) if uz_son_ciz.elapsed().as_millis() >= ms => {
+                            uz.kirli = false;
+                            uz_son_ciz = Instant::now();
+                        }
+                        _ => return,
+                    }
+                }
                 for window in windows.iter() {
                     window.window.request_redraw();
                 }
