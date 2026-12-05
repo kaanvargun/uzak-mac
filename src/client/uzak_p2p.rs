@@ -39,9 +39,10 @@ pub enum Olay {
     Bitti,
 }
 
-/// Kapatmak için: LocalConfig "uzak-p2p" = "N".
+/// Varsayılan KAPALI: webrtc-rs DataChannel görüntü taşırken tıkanıyor (fps 10'a iniyor) ve host
+/// 20-90 sn'de bir "Reset by the peer" ile kesiyordu (2026-12-05 log). Açmak için "uzak-p2p" = "Y".
 pub fn acik() -> bool {
-    LocalConfig::get_option("uzak-p2p") != "N"
+    LocalConfig::get_option("uzak-p2p") == "Y"
 }
 
 pub fn baslat(lc: Arc<RwLock<LoginConfigHandler>>, pk: Vec<u8>) -> Deneme {
