@@ -41,6 +41,8 @@ pub(super) struct UzMac {
     yerel_i: u64,
     bekleyen: Vec<u16>,
     son_gonder: Option<Instant>,
+    /// Son çizimden beri ekranda bir şey değişti mi (macos.rs yeniden çizimi buna göre seyreltir).
+    pub(super) kirli: bool,
 }
 
 fn gonder(v: Value) {
@@ -74,6 +76,7 @@ fn cizgi(v: &Value) -> Cizgi {
 impl UzMac {
     /// Gelen olay; Some(açık): kalem açıldı/kapandı.
     pub fn olay(&mut self, j: &str) -> Option<bool> {
+        self.kirli = true;
         let Ok(v) = serde_json::from_str::<Value>(j) else {
             return None;
         };
@@ -171,6 +174,7 @@ impl UzMac {
 
     /// x, y: katman penceresinde mantıksal konum.
     pub fn fare(&mut self, x: f64, y: f64, origin: (f64, f64), boy: (f64, f64)) {
+        self.kirli |= self.basili;
         if !self.basili || self.kalem.is_none() {
             return;
         }
@@ -186,6 +190,7 @@ impl UzMac {
     }
 
     pub fn tus(&mut self, sol: bool, basildi: bool, x: f64, y: f64, origin: (f64, f64), boy: (f64, f64)) {
+        self.kirli = true;
         let Some((r, k, silgi)) = self.kalem else {
             return;
         };
@@ -235,6 +240,11 @@ impl UzMac {
                 gonder(json!({ "t": "c", "i": self.yerel_i, "r": r, "k": k, "n": p }));
             }
         }
+    }
+
+    /// Ekranda çizilecek bir şey var mı (paylaşılan pencere kayabileceği için ara ara yeniden çizilir).
+    pub(super) fn dolu(&self) -> bool {
+        !self.cizgiler.is_empty() || !self.yerel.is_empty() || self.kalem.is_some()
     }
 
     pub fn ciz(&mut self, ctx: &mut CoreGraphicsContext, origin: (f64, f64), boy: (f64, f64)) {
