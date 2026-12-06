@@ -197,6 +197,16 @@ class _UzakAnaSayfaState extends State<UzakAnaSayfa> {
       color: Theme.of(context).scaffoldBackgroundColor,
       child: Column(
         children: [
+          // Başlık (hesap menüsü, ayarlar) kaymasın: sayfa aşağı kayınca hesap değiştirme kayboluyordu.
+          Padding(
+            padding: const EdgeInsets.fromLTRB(28, 18, 28, 0),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 960),
+                child: _baslik(context),
+              ),
+            ),
+          ),
           Expanded(
             child: SingleChildScrollView(
               controller: _kaydirma,
@@ -207,8 +217,6 @@ class _UzakAnaSayfaState extends State<UzakAnaSayfa> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      _baslik(context),
-                      const SizedBox(height: 18),
                       const UzakGuncellemeBandi(),
                       if (widget.ustKart != null)
                         Align(
