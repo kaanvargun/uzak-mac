@@ -31,8 +31,7 @@ def istek(m, yol, govde=None):
 def kur(bundle, cikis, tur="IOS_APP_STORE"):
     os.makedirs(cikis, exist_ok=True)
     adhoc = tur == "IOS_APP_ADHOC"
-    if not adhoc:
-        kalintilari_sil()
+    kalintilari_sil()
     anahtar = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     csr = x509.CertificateSigningRequestBuilder().subject_name(
         x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Uzak CI")])).sign(anahtar, hashes.SHA256())
