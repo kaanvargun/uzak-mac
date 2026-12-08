@@ -2813,6 +2813,7 @@ pub fn main_get_printer_names() -> SyncReturn<String> {
 }
 
 pub fn main_get_common(key: String) -> String {
+    #[cfg(not(target_os = "ios"))]
     if key == "uzak-pencereler" {
         return crate::server::uzak_pencere::liste_json();
     }
