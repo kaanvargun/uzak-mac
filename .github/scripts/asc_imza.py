@@ -9,10 +9,11 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
 
-tok = jwt.encode({"iss": os.environ["ASC_ISSUER"].strip().strip("﻿ 
-	"), "iat": int(time.time()), "exp": int(time.time()) + 1200, "aud": "appstoreconnect-v1"},
-                 open(os.environ["ASC_KEY_PATH"]).read(), algorithm="ES256", headers={"kid": os.environ["ASC_KEY_ID"].strip().strip("﻿ 
-	"), "typ": "JWT"})
+def ortam(ad):
+    return "".join(c for c in os.environ[ad] if c.isalnum() or c == "-")
+
+tok = jwt.encode({"iss": ortam("ASC_ISSUER"), "iat": int(time.time()), "exp": int(time.time()) + 1200, "aud": "appstoreconnect-v1"},
+                 open(os.environ["ASC_KEY_PATH"]).read(), algorithm="ES256", headers={"kid": ortam("ASC_KEY_ID"), "typ": "JWT"})
 
 
 def istek(m, yol, govde=None):
