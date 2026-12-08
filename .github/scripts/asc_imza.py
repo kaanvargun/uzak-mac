@@ -30,6 +30,7 @@ def istek(m, yol, govde=None):
 
 def kur(bundle, cikis):
     os.makedirs(cikis, exist_ok=True)
+    kalintilari_sil()
     anahtar = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     csr = x509.CertificateSigningRequestBuilder().subject_name(
         x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Uzak CI")])).sign(anahtar, hashes.SHA256())
@@ -57,14 +58,33 @@ def kur(bundle, cikis):
     print("sertifika + profil hazır:", kimlik["sert_ad"], ad)
 
 
+def dene(m, yol):
+    try:
+        istek(m, yol)
+        return True
+    except SystemExit as e:
+        print("uyarı:", e)
+        return False
+
+
+def kalintilari_sil():
+    # Önceki çalıştırmalarda silinemeyen "Uzak CI" profilleri ve sertifikaları.
+    for p in istek("GET", "/v1/profiles?limit=200")["data"]:
+        if p["attributes"]["name"].startswith("Uzak CI "):
+            sertler = istek("GET", f"/v1/profiles/{p['id']}/certificates")["data"]
+            dene("DELETE", f"/v1/profiles/{p['id']}")
+            for s in sertler:
+                dene("DELETE", f"/v1/certificates/{s['id']}")
+
+
 def sil(cikis):
     try:
         k = json.load(open(f"{cikis}/kimlik.json"))
     except FileNotFoundError:
         return
     if k.get("profil"):
-        istek("DELETE", f"/v1/profiles/{k['profil']}")
-    istek("DELETE", f"/v1/certificates/{k['sertifika']}")
+        dene("DELETE", f"/v1/profiles/{k['profil']}")
+    dene("DELETE", f"/v1/certificates/{k['sertifika']}")
     print("geçici sertifika ve profil silindi")
 
 
