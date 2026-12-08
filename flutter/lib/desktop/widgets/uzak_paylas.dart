@@ -1,7 +1,7 @@
 // Uzak: "Ekranımı paylaş". Rastgele kod üretip `uzak-izle` ayarına yazar; link tarayıcıda
 // (telefon/tablet/PC) hesapsız açılır, izleyici yalnız görür ve duyar (server/uzak_izle.rs).
 // Durdur ayarı siler, host açık izle oturumlarını 1 sn içinde kapatır.
-// Başlıkta "Ekranımı paylaş" düğmesi (UzakPaylasDugmesi), açıkken sayfa üstünde canlı bant (UzakPaylasBandi).
+// Ana sayfada "Ekranımı paylaş" kartı (UzakPaylasKarti). UzakPaylasDugmesi/UzakPaylasBandi şimdilik kullanılmıyor.
 import 'dart:convert';
 import 'dart:math';
 
@@ -292,6 +292,139 @@ class _UzakPaylasBandiState extends State<UzakPaylasBandi> {
                 ],
               ),
             ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Ana sayfadaki "Ekranımı paylaş" kartı (eski yerinde, yeni görünümle). Kapalıyken açıklama +
+/// "Paylaşmaya başla"; açıkken canlı durum, link ve Değiştir / Linki kopyala / Durdur.
+class UzakPaylasKarti extends StatefulWidget {
+  const UzakPaylasKarti({Key? key}) : super(key: key);
+
+  @override
+  State<UzakPaylasKarti> createState() => _UzakPaylasKartiState();
+}
+
+class _UzakPaylasKartiState extends State<UzakPaylasKarti> {
+  @override
+  void initState() {
+    super.initState();
+    UzakPaylas.yukle();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final r = UzakRenk.of(context);
+    return ValueListenableBuilder<UzakPaylasDurum>(
+      valueListenable: UzakPaylas.durum,
+      builder: (context, d, _) {
+        final acik = d.acik;
+        final ikon = Container(
+          width: 40,
+          height: 40,
+          decoration: BoxDecoration(
+            color: r.accentSoft,
+            borderRadius: BorderRadius.circular(UzakKose.md),
+          ),
+          child: Icon(Icons.cast_rounded, size: 20, color: r.accent),
+        );
+        final metin = Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (acik)
+              Row(children: [
+                UzakNokta(r.accent, boyut: 10),
+                const SizedBox(width: UzakBosluk.s8),
+                Flexible(
+                  child: Text('Ekranın paylaşılıyor · ${d.kaynak}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: UzakYazi.h2(r)),
+                ),
+              ])
+            else
+              Text('Ekranımı paylaş', style: UzakYazi.h2(r)),
+            const SizedBox(height: UzakBosluk.s4),
+            if (acik)
+              SelectableText(d.link,
+                  maxLines: 1, style: UzakYazi.id(r, renk: r.textMuted))
+            else
+              Text(
+                  'Link oluştur; telefon, tablet ya da başka bir bilgisayardan hesapsız izlensin. İzleyen yalnız görür, kontrol edemez.',
+                  style: UzakYazi.small(r, renk: r.textMuted)),
+          ],
+        );
+        final dugmeler = Wrap(
+          spacing: UzakBosluk.s8,
+          runSpacing: UzakBosluk.s8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: acik
+              ? [
+                  UzakDugme('Değiştir',
+                      kucuk: true,
+                      tur: UzakDugmeTur.metin,
+                      onPressed: () async {
+                        if (await UzakPaylas.kaynakSec(context)) {
+                          await UzakPaylas.yukle();
+                        }
+                      }),
+                  UzakDugme('Linki kopyala',
+                      kucuk: true,
+                      ikon: Icons.copy_rounded,
+                      onPressed: UzakPaylas.kopyala),
+                  UzakDugme('Durdur',
+                      kucuk: true,
+                      tur: UzakDugmeTur.tehlike,
+                      ikon: Icons.stop_circle_outlined,
+                      onPressed: UzakPaylas.durdur),
+                ]
+              : [
+                  UzakDugme('Paylaşmaya başla',
+                      tur: UzakDugmeTur.birincil,
+                      ikon: Icons.cast_rounded,
+                      onPressed: d.id.isEmpty
+                          ? null
+                          : () => UzakPaylas.baslat(context)),
+                ],
+        );
+        return Padding(
+          padding: const EdgeInsets.only(top: UzakBosluk.s32),
+          child: AnimatedContainer(
+            duration: UzakSure.normal,
+            curve: UzakSure.egri,
+            padding: const EdgeInsets.all(UzakBosluk.s20),
+            decoration: BoxDecoration(
+              color: acik ? r.accentSoft : r.surface,
+              borderRadius: BorderRadius.circular(UzakKose.lg),
+              border: Border.all(color: acik ? r.accent : r.border),
+            ),
+            child: LayoutBuilder(builder: (context, k) {
+              if (k.maxWidth < 640) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(children: [
+                      ikon,
+                      const SizedBox(width: UzakBosluk.s16),
+                      Expanded(child: metin),
+                    ]),
+                    const SizedBox(height: UzakBosluk.s16),
+                    dugmeler,
+                  ],
+                );
+              }
+              return Row(children: [
+                ikon,
+                const SizedBox(width: UzakBosluk.s16),
+                Expanded(child: metin),
+                const SizedBox(width: UzakBosluk.s16),
+                dugmeler,
+              ]);
+            }),
           ),
         );
       },

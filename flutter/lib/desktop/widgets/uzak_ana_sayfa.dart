@@ -145,7 +145,6 @@ class _UzakAnaSayfaState extends State<UzakAnaSayfa> {
         border: Border(bottom: BorderSide(color: r.border)),
       ),
       child: LayoutBuilder(builder: (context, k) {
-        final dar = k.maxWidth < 860;
         return Row(
           children: [
             _logo(r),
@@ -160,8 +159,6 @@ class _UzakAnaSayfaState extends State<UzakAnaSayfa> {
               ),
             ),
             const SizedBox(width: UzakBosluk.s16),
-            UzakPaylasDugmesi(kompakt: dar),
-            const SizedBox(width: UzakBosluk.s8),
             const UzakHesapMenusu(),
             const SizedBox(width: UzakBosluk.s4),
             UzakIkonDugme(Icons.settings_outlined, 'Ayarlar',
@@ -382,7 +379,6 @@ class _UzakAnaSayfaState extends State<UzakAnaSayfa> {
             Column(
               children: [
                 _baslik(r),
-                const UzakPaylasBandi(),
                 Expanded(
                   child: SingleChildScrollView(
                     controller: _kaydirma,
@@ -406,6 +402,7 @@ class _UzakAnaSayfaState extends State<UzakAnaSayfa> {
                               ),
                             CihazlarimPaneli(
                                 arama: _aramaMetni, idOdakla: _idOdakla),
+                            const UzakPaylasKarti(),
                             _sonBaglantilar(r),
                           ],
                         ),
