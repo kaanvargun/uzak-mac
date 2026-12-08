@@ -28,9 +28,11 @@ def istek(m, yol, govde=None):
         sys.exit(f"{m} {yol} -> {e.code}: {e.read().decode()[:600]}")
 
 
-def kur(bundle, cikis):
+def kur(bundle, cikis, tur="IOS_APP_STORE"):
     os.makedirs(cikis, exist_ok=True)
-    kalintilari_sil()
+    adhoc = tur == "IOS_APP_ADHOC"
+    if not adhoc:
+        kalintilari_sil()
     anahtar = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     csr = x509.CertificateSigningRequestBuilder().subject_name(
         x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Uzak CI")])).sign(anahtar, hashes.SHA256())
@@ -48,11 +50,17 @@ def kur(bundle, cikis):
     b = [x for x in b if x["attributes"]["identifier"] == bundle]
     if not b:
         sys.exit(f"bundle {bundle} kayıtlı değil")
-    ad = f"Uzak CI {int(time.time())}"
-    p = istek("POST", "/v1/profiles", {"data": {"type": "profiles", "attributes": {"name": ad, "profileType": "IOS_APP_STORE"},
-                                                "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": b[0]["id"]}},
-                                                                  "certificates": {"data": [{"type": "certificates", "id": s["id"]}]}}}})["data"]
-    kimlik.update(profil=p["id"], profil_ad=ad, profil_uuid=p["attributes"]["uuid"], sert_ad=sert.subject.get_attributes_for_oid(NameOID.COMMON_NAME)[0].value)
+    # Ad Hoc: sertifika ve profil kalıcı (iptal edilirse kurulu uygulama açılmaz), adı "Uzak AdHoc".
+    ad = f"Uzak {'AdHoc' if adhoc else 'CI'} {int(time.time())}"
+    iliski = {"bundleId": {"data": {"type": "bundleIds", "id": b[0]["id"]}},
+              "certificates": {"data": [{"type": "certificates", "id": s["id"]}]}}
+    if adhoc:
+        cihazlar = istek("GET", "/v1/devices?filter[platform]=IOS&filter[status]=ENABLED&limit=200")["data"]
+        iliski["devices"] = {"data": [{"type": "devices", "id": c["id"]} for c in cihazlar]}
+        print("ad hoc cihaz sayısı:", len(cihazlar))
+    p = istek("POST", "/v1/profiles", {"data": {"type": "profiles", "attributes": {"name": ad, "profileType": tur},
+                                                "relationships": iliski}})["data"]
+    kimlik.update(kalici=adhoc, profil=p["id"], profil_ad=ad, profil_uuid=p["attributes"]["uuid"], sert_ad=sert.subject.get_attributes_for_oid(NameOID.COMMON_NAME)[0].value)
     json.dump(kimlik, open(f"{cikis}/kimlik.json", "w"))
     open(f"{cikis}/profil.mobileprovision", "wb").write(base64.b64decode(p["attributes"]["profileContent"]))
     print("sertifika + profil hazır:", kimlik["sert_ad"], ad)
@@ -82,6 +90,9 @@ def sil(cikis):
         k = json.load(open(f"{cikis}/kimlik.json"))
     except FileNotFoundError:
         return
+    if k.get("kalici"):
+        print("ad hoc imza kalıcı, silinmedi")
+        return
     if k.get("profil"):
         dene("DELETE", f"/v1/profiles/{k['profil']}")
     dene("DELETE", f"/v1/certificates/{k['sertifika']}")
@@ -89,4 +100,4 @@ def sil(cikis):
 
 
 if __name__ == "__main__":
-    kur(sys.argv[2], sys.argv[3]) if sys.argv[1] == "kur" else sil(sys.argv[2])
+    kur(*sys.argv[2:5]) if sys.argv[1] == "kur" else sil(sys.argv[2])

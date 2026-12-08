@@ -6,6 +6,11 @@ name: uzak-ios
 
 on:
   workflow_dispatch:
+    inputs:
+      adhoc:
+        description: "Ad Hoc (kayıtlı cihazlara doğrudan kurulum, TestFlight yok)"
+        type: boolean
+        default: false
 
 env:
   RUST_VERSION: "1.75"
@@ -110,7 +115,7 @@ jobs:
           python3 -c "import base64,os,re;open(os.environ['RUNNER_TEMP']+'/admin.p8','wb').write(base64.b64decode(re.sub(r'[^A-Za-z0-9+/=]','',os.environ['ADMIN_P8'])))"
           echo "ADMIN_ANAHTAR=$RUNNER_TEMP/admin.p8" >> $GITHUB_ENV
           python3 -m pip install --quiet --break-system-packages pyjwt cryptography
-          ASC_KEY_PATH="$RUNNER_TEMP/admin.p8" python3 .github/scripts/asc_imza.py kur net.vargun.uzak $RUNNER_TEMP/imza
+          ASC_KEY_PATH="$RUNNER_TEMP/admin.p8" python3 .github/scripts/asc_imza.py kur net.vargun.uzak $RUNNER_TEMP/imza ${{ inputs.adhoc && 'IOS_APP_ADHOC' || 'IOS_APP_STORE' }}
           KC=$RUNNER_TEMP/uzak.keychain-db
           security create-keychain -p uzak $KC
           security set-keychain-settings -lut 3600 $KC
@@ -130,7 +135,7 @@ jobs:
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0"><dict>
-            <key>method</key><string>app-store-connect</string>
+            <key>method</key><string>${{ inputs.adhoc && 'release-testing' || 'app-store-connect' }}</string>
             <key>destination</key><string>export</string>
             <key>teamID</key><string>$TAKIM</string>
             <key>signingStyle</key><string>manual</string>
@@ -148,6 +153,7 @@ jobs:
           path: Uzak.ipa
 
       - name: TestFlight'a yükle
+        if: ${{ !inputs.adhoc }}
         run: |
           xcrun altool --upload-app -t ios -f Uzak.ipa --apiKey ${{ secrets.APPLE_API_KEY_ID }} --apiIssuer ${{ secrets.APPLE_API_ISSUER }}
 
