@@ -267,6 +267,21 @@ mod win {
         Some((g, y))
     }
 
+    /// Küçültülmüş pencere: istemci alanı 0x0, WGC boyutu da güvenilmez -> kodlayıcı 2x2 gibi
+    /// geçersiz boyutla kurulup hiç kare çıkmıyordu (yeni izleyici yalnız ses alıyordu).
+    /// Pencerenin eski (geri yüklenince alacağı) boyutu kullanılır; açılınca boyut değişimi servisi yeniler.
+    fn kucuk_boyut(h: HWND) -> Option<(usize, usize)> {
+        if unsafe { IsIconic(h) } == 0 {
+            return None;
+        }
+        let mut wp: WINDOWPLACEMENT = unsafe { mem::zeroed() };
+        wp.length = mem::size_of::<WINDOWPLACEMENT>() as u32;
+        let r = if unsafe { GetWindowPlacement(h, &mut wp) } != 0 { wp.rcNormalPosition } else { unsafe { mem::zeroed() } };
+        let g = ((r.right - r.left).max(320) as usize) & !1;
+        let y = ((r.bottom - r.top).max(240) as usize) & !1;
+        Some((g, y))
+    }
+
     pub struct Yakalayici {
         hwnd: HWND,
         pub genislik: usize,
@@ -376,9 +391,10 @@ mod win {
                     None
                 }
             };
-            let (genislik, yukseklik) = match &wgc {
-                Some(w) => w.boyut,
-                None => istemci_boyutu(hwnd).unwrap_or((1280, 720)),
+            let (genislik, yukseklik) = match (kucuk_boyut(hwnd), &wgc) {
+                (Some(b), _) => b,
+                (None, Some(w)) => w.boyut,
+                (None, None) => istemci_boyutu(hwnd).unwrap_or((1280, 720)),
             };
             unsafe {
                 let ekran = GetDC(ptr::null_mut());
@@ -499,7 +515,7 @@ mod win {
                         self.ekran = ekran_yakalayici(kose);
                     }
                 }
-                if let Some(w) = &self.wgc {
+                if let Some(w) = self.wgc.as_ref().filter(|_| unsafe { IsIconic(self.hwnd) } == 0) {
                     if w.boyut != (self.genislik, self.yukseklik) {
                         return Err(io::Error::new(io::ErrorKind::Other, "pencere boyutu degisti"));
                     }
