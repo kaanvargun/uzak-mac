@@ -1,0 +1,69 @@
+# App Store Connect API ile geçici iOS dağıtım imzası (CI). Kullanım:
+#   python3 asc_imza.py kur  <bundle> <cikis_klasoru>  -> dagitim.p12 (parola: uzak), profil.mobileprovision, kimlik.json
+#   python3 asc_imza.py sil  <cikis_klasoru>            -> profil + sertifikayı siler (TestFlight yapısı Apple'ca yeniden imzalanır)
+# Ortam: ASC_KEY_ID, ASC_ISSUER, ASC_KEY_PATH (.p8)
+import base64, json, os, subprocess, sys, time, urllib.request
+import jwt
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.x509.oid import NameOID
+
+tok = jwt.encode({"iss": os.environ["ASC_ISSUER"], "iat": int(time.time()), "exp": int(time.time()) + 1200, "aud": "appstoreconnect-v1"},
+                 open(os.environ["ASC_KEY_PATH"]).read(), algorithm="ES256", headers={"kid": os.environ["ASC_KEY_ID"], "typ": "JWT"})
+
+
+def istek(m, yol, govde=None):
+    r = urllib.request.Request("https://api.appstoreconnect.apple.com" + yol, method=m,
+                               data=json.dumps(govde).encode() if govde else None,
+                               headers={"Authorization": "Bearer " + tok, "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(r) as y:
+            b = y.read()
+            return json.loads(b) if b else {}
+    except urllib.error.HTTPError as e:
+        sys.exit(f"{m} {yol} -> {e.code}: {e.read().decode()[:600]}")
+
+
+def kur(bundle, cikis):
+    os.makedirs(cikis, exist_ok=True)
+    anahtar = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    csr = x509.CertificateSigningRequestBuilder().subject_name(
+        x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Uzak CI")])).sign(anahtar, hashes.SHA256())
+    s = istek("POST", "/v1/certificates", {"data": {"type": "certificates", "attributes": {
+        "certificateType": "DISTRIBUTION", "csrContent": csr.public_bytes(serialization.Encoding.PEM).decode()}}})["data"]
+    kimlik = {"sertifika": s["id"]}
+    json.dump(kimlik, open(f"{cikis}/kimlik.json", "w"))
+    sert = x509.load_der_x509_certificate(base64.b64decode(s["attributes"]["certificateContent"]))
+    open(f"{cikis}/anahtar.pem", "wb").write(anahtar.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.TraditionalOpenSSL, serialization.NoEncryption()))
+    open(f"{cikis}/sert.pem", "wb").write(sert.public_bytes(serialization.Encoding.PEM))
+    subprocess.run(["openssl", "pkcs12", "-export", "-legacy", "-inkey", f"{cikis}/anahtar.pem", "-in", f"{cikis}/sert.pem",
+                    "-out", f"{cikis}/dagitim.p12", "-passout", "pass:uzak"], check=True)
+    os.remove(f"{cikis}/anahtar.pem")
+    b = istek("GET", f"/v1/bundleIds?filter[identifier]={bundle}")["data"]
+    b = [x for x in b if x["attributes"]["identifier"] == bundle]
+    if not b:
+        sys.exit(f"bundle {bundle} kayıtlı değil")
+    ad = f"Uzak CI {int(time.time())}"
+    p = istek("POST", "/v1/profiles", {"data": {"type": "profiles", "attributes": {"name": ad, "profileType": "IOS_APP_STORE"},
+                                                "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": b[0]["id"]}},
+                                                                  "certificates": {"data": [{"type": "certificates", "id": s["id"]}]}}}})["data"]
+    kimlik.update(profil=p["id"], profil_ad=ad, profil_uuid=p["attributes"]["uuid"], sert_ad=sert.subject.get_attributes_for_oid(NameOID.COMMON_NAME)[0].value)
+    json.dump(kimlik, open(f"{cikis}/kimlik.json", "w"))
+    open(f"{cikis}/profil.mobileprovision", "wb").write(base64.b64decode(p["attributes"]["profileContent"]))
+    print("sertifika + profil hazır:", kimlik["sert_ad"], ad)
+
+
+def sil(cikis):
+    try:
+        k = json.load(open(f"{cikis}/kimlik.json"))
+    except FileNotFoundError:
+        return
+    if k.get("profil"):
+        istek("DELETE", f"/v1/profiles/{k['profil']}")
+    istek("DELETE", f"/v1/certificates/{k['sertifika']}")
+    print("geçici sertifika ve profil silindi")
+
+
+if __name__ == "__main__":
+    kur(sys.argv[2], sys.argv[3]) if sys.argv[1] == "kur" else sil(sys.argv[2])
