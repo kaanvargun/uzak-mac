@@ -1,5 +1,5 @@
-// Uzak: sade ana ekran. Cihazlarım (büyük, çevrimiçiler üstte), ID ile bağlan, son bağlantılar,
-// sağ üstte hesap menüsü (kayıtlı hesaplar arasında tek tıkla geçiş, hesap ekle, çıkış).
+// Uzak: ana ekran. Sabit başlık (logo · arama/ID · Ekranımı paylaş · hesap · ayarlar), paylaşım canlı bandı,
+// Cihazlarım (hesap şeridi, kartlar), son bağlantılar. Hesap menüsü kayıtlı hesaplar arasında tek tıkla geçer.
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/common/formatter/id_formatter.dart';
@@ -13,6 +13,7 @@ import 'package:provider/provider.dart';
 import 'uzak_guncelleme.dart';
 import 'uzak_hesap.dart';
 import 'uzak_paylas.dart';
+import 'uzak_tema.dart';
 
 class UzakAnaSayfa extends StatefulWidget {
   /// Kurulum/güncelleme gibi sistem kartları (varsa) üstte gösterilir.
@@ -24,8 +25,12 @@ class UzakAnaSayfa extends StatefulWidget {
 }
 
 class _UzakAnaSayfaState extends State<UzakAnaSayfa> {
-  final _id = IDTextEditingController();
+  final _arama = TextEditingController();
+  final _aramaOdak = FocusNode();
+  final _aramaMetni = ValueNotifier<String>('');
   final _kaydirma = ScrollController();
+  final _baglanti = LayerLink();
+  double _aramaGenislik = UzakBosluk.aramaGenislik;
 
   @override
   void initState() {
@@ -33,13 +38,17 @@ class _UzakAnaSayfaState extends State<UzakAnaSayfa> {
     // Bu sürümden önce giriş yapılmış hesabı da kayıtlı hesaplara al.
     UzakHesaplar.etkiniKaydet();
     gFFI.recentPeersModel.addListener(_sonGuncellendi);
+    CihazlarimPaneli.idler.addListener(_sonGuncellendi);
     bind.mainLoadRecentPeers();
   }
 
   @override
   void dispose() {
     gFFI.recentPeersModel.removeListener(_sonGuncellendi);
-    _id.dispose();
+    CihazlarimPaneli.idler.removeListener(_sonGuncellendi);
+    _arama.dispose();
+    _aramaOdak.dispose();
+    _aramaMetni.dispose();
     _kaydirma.dispose();
     super.dispose();
   }
@@ -48,294 +57,452 @@ class _UzakAnaSayfaState extends State<UzakAnaSayfa> {
     if (mounted) setState(() {});
   }
 
+  /// Yalnız rakam (ve boşluk) yazıldıysa ID olarak ele alınır.
+  String get _yazilanId {
+    final t = _arama.text.trim();
+    if (t.isEmpty || !RegExp(r'^[0-9 ]+$').hasMatch(t)) return '';
+    return t.replaceAll(' ', '');
+  }
+
   void _baglan() {
-    final id = _id.id.replaceAll(' ', '');
+    final id = _yazilanId;
     if (id.isEmpty) return;
     connect(context, id);
   }
 
-  Widget _baslik(BuildContext context) {
-    final renk = Theme.of(context).colorScheme.primary;
+  void _idOdakla() {
+    _aramaOdak.requestFocus();
+    _arama.selection =
+        TextSelection(baseOffset: 0, extentOffset: _arama.text.length);
+  }
+
+  Widget _logo(UzakRenk r) {
     return Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
         Container(
-          width: 34,
-          height: 34,
+          width: 32,
+          height: 32,
           decoration: BoxDecoration(
-            color: renk.withOpacity(0.12),
-            borderRadius: BorderRadius.circular(10),
+            color: r.surface,
+            borderRadius: BorderRadius.circular(UzakKose.sm),
+            border: Border.all(color: r.border),
           ),
-          child: Icon(Icons.desktop_windows_rounded, color: renk, size: 20),
+          child: Icon(Icons.desktop_windows_rounded, color: r.text, size: 18),
         ),
-        const SizedBox(width: 10),
-        const Text('Uzak',
-            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-        const Spacer(),
-        const UzakHesapMenusu(),
-        const SizedBox(width: 4),
-        IconButton(
-          tooltip: 'Ayarlar',
-          icon: const Icon(Icons.settings_outlined, size: 20),
-          onPressed: () => DesktopTabPage.onAddSetting(),
-        ),
+        const SizedBox(width: UzakBosluk.s8),
+        Text('Uzak', style: UzakYazi.h2(r)),
       ],
     );
   }
 
-  Widget _kutu(BuildContext context, {required Widget child}) {
-    final tema = Theme.of(context);
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: tema.cardColor,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: tema.dividerColor.withOpacity(0.4)),
-      ),
-      child: child,
-    );
-  }
-
-  Widget _idIleBaglan(BuildContext context) {
-    return _kutu(
-      context,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text('ID ile bağlan',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-          const SizedBox(height: 4),
-          Text('Başka bir hesabın cihazı için karşı taraf bir kez onay verir.',
-              style:
-                  TextStyle(fontSize: 12, color: Theme.of(context).hintColor)),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _id,
-                  inputFormatters: [IDTextInputFormatter()],
-                  onSubmitted: (_) => _baglan(),
-                  style: const TextStyle(fontSize: 16, letterSpacing: 1),
-                  decoration: InputDecoration(
-                    hintText: 'Cihaz ID',
-                    isDense: true,
-                    prefixIcon: const Icon(Icons.tag, size: 18),
-                    border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10)),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              SizedBox(
-                height: 42,
-                child: ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10)),
-                  ),
-                  onPressed: _baglan,
-                  child: const Text('Bağlan'),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _sonBaglantilar(BuildContext context) {
-    final ipucu = Theme.of(context).hintColor;
-    final List<Peer> l = gFFI.recentPeersModel.peers.take(6).toList();
-    return _kutu(
-      context,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text('Son bağlantılar',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-          const SizedBox(height: 8),
-          if (l.isEmpty)
-            Text('Henüz bağlantı yok.',
-                    style: TextStyle(fontSize: 13, color: ipucu))
-                .marginOnly(top: 4),
-          ...l.map((p) {
-            final ad = p.alias.isNotEmpty
-                ? p.alias
-                : (p.hostname.isNotEmpty ? p.hostname : formatID(p.id));
-            return InkWell(
-              borderRadius: BorderRadius.circular(8),
-              onTap: () => connect(context, p.id),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 4),
-                child: Row(
-                  children: [
-                    Icon(uzakCihazIkonu(p.platform), size: 18, color: ipucu),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(ad,
-                          maxLines: 1, overflow: TextOverflow.ellipsis),
+  Widget _aramaAlani(UzakRenk r) {
+    return CompositedTransformTarget(
+      link: _baglanti,
+      child: LayoutBuilder(builder: (context, k) {
+        _aramaGenislik = k.maxWidth;
+        return SizedBox(
+          height: 40,
+          child: TextField(
+            controller: _arama,
+            focusNode: _aramaOdak,
+            cursorColor: r.text,
+            style: UzakYazi.body(r),
+            onChanged: (v) {
+              _aramaMetni.value = v;
+              setState(() {});
+            },
+            onSubmitted: (_) => _baglan(),
+            decoration: uzakAlanSusu(
+              r,
+              ipucu: 'Cihaz adı ya da ID',
+              onek: Icon(Icons.search_rounded, size: 20, color: r.textMuted),
+              sonek: _arama.text.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: 'Temizle',
+                      icon: Icon(Icons.close_rounded,
+                          size: 18, color: r.textMuted),
+                      onPressed: () {
+                        _arama.clear();
+                        _aramaMetni.value = '';
+                        setState(() {});
+                      },
                     ),
-                    Text(formatID(p.id),
-                        style: TextStyle(fontSize: 12, color: ipucu)),
-                    const SizedBox(width: 6),
-                    Icon(Icons.chevron_right, size: 18, color: ipucu),
+            ),
+          ),
+        );
+      }),
+    );
+  }
+
+  Widget _baslik(UzakRenk r) {
+    return Container(
+      padding: const EdgeInsets.symmetric(
+          horizontal: UzakBosluk.s32, vertical: UzakBosluk.s12),
+      decoration: BoxDecoration(
+        color: r.bg,
+        border: Border(bottom: BorderSide(color: r.border)),
+      ),
+      child: LayoutBuilder(builder: (context, k) {
+        final dar = k.maxWidth < 860;
+        return Row(
+          children: [
+            _logo(r),
+            const SizedBox(width: UzakBosluk.s24),
+            Expanded(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                      maxWidth: UzakBosluk.aramaGenislik),
+                  child: _aramaAlani(r),
+                ),
+              ),
+            ),
+            const SizedBox(width: UzakBosluk.s16),
+            UzakPaylasDugmesi(kompakt: dar),
+            const SizedBox(width: UzakBosluk.s8),
+            const UzakHesapMenusu(),
+            const SizedBox(width: UzakBosluk.s4),
+            UzakIkonDugme(Icons.settings_outlined, 'Ayarlar',
+                onPressed: () => DesktopTabPage.onAddSetting()),
+          ],
+        );
+      }),
+    );
+  }
+
+  /// Aramaya uyan, hesapta olmayan son bağlanılan cihazlar (açılır listede gösterilir).
+  List<Peer> _sonEslesen() {
+    final a = _arama.text.trim().toLowerCase();
+    if (a.isEmpty) return [];
+    final aId = a.replaceAll(' ', '');
+    final hesapta = CihazlarimPaneli.idler.value;
+    return gFFI.recentPeersModel.peers.where((p) {
+      if (hesapta.contains(p.id) || p.id == _yazilanId) return false;
+      final ad = p.alias.isNotEmpty ? p.alias : p.hostname;
+      return ad.toLowerCase().contains(a) ||
+          (aId.isNotEmpty && RegExp(r'^\d+$').hasMatch(aId) && p.id.contains(aId));
+    }).take(4).toList();
+  }
+
+  Widget _oneriSatir(UzakRenk r, Peer p) {
+    final ad = p.alias.isNotEmpty
+        ? p.alias
+        : (p.hostname.isNotEmpty ? p.hostname : formatID(p.id));
+    return InkWell(
+      onTap: () => connect(context, p.id),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+            horizontal: UzakBosluk.s12, vertical: UzakBosluk.s8),
+        child: Row(
+          children: [
+            Icon(uzakCihazIkonu(p.platform), size: 18, color: r.textMuted),
+            const SizedBox(width: UzakBosluk.s12),
+            Expanded(
+              child: Text(ad,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: UzakYazi.body(r)),
+            ),
+            Text(formatID(p.id), style: UzakYazi.id(r, boyut: 12)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _oneri(UzakRenk r) {
+    final id = _yazilanId;
+    final son = _sonEslesen();
+    if (id.isEmpty && son.isEmpty) return const SizedBox.shrink();
+    if (id.isEmpty) {
+      return CompositedTransformFollower(
+        link: _baglanti,
+        showWhenUnlinked: false,
+        targetAnchor: Alignment.bottomLeft,
+        followerAnchor: Alignment.topLeft,
+        offset: const Offset(0, UzakBosluk.s4),
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: _aramaGenislik,
+            child: Container(
+              padding: const EdgeInsets.symmetric(vertical: UzakBosluk.s4),
+              decoration: BoxDecoration(
+                color: r.surfaceRaised,
+                borderRadius: BorderRadius.circular(UzakKose.md),
+                border: Border.all(color: r.border),
+                boxShadow: UzakGolge.yuzen,
+              ),
+              child: Material(
+                type: MaterialType.transparency,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(UzakBosluk.s12,
+                          UzakBosluk.s4, UzakBosluk.s12, UzakBosluk.s4),
+                      child: Text('Son bağlanılanlar',
+                          style: UzakYazi.caption(r)),
+                    ),
+                    ...son.map((p) => _oneriSatir(r, p)),
                   ],
                 ),
               ),
-            );
-          }),
-        ],
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      color: Theme.of(context).scaffoldBackgroundColor,
-      child: Column(
-        children: [
-          // Başlık (hesap menüsü, ayarlar) kaymasın: sayfa aşağı kayınca hesap değiştirme kayboluyordu.
-          Padding(
-            padding: const EdgeInsets.fromLTRB(28, 18, 28, 0),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 960),
-                child: _baslik(context),
-              ),
             ),
           ),
-          Expanded(
-            child: SingleChildScrollView(
-              controller: _kaydirma,
-              padding: const EdgeInsets.fromLTRB(28, 18, 28, 18),
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 960),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+        ),
+      );
+    }
+    return CompositedTransformFollower(
+      link: _baglanti,
+      showWhenUnlinked: false,
+      targetAnchor: Alignment.bottomLeft,
+      followerAnchor: Alignment.topLeft,
+      offset: const Offset(0, UzakBosluk.s4),
+      child: Align(
+        alignment: Alignment.topLeft,
+        child: SizedBox(
+          width: _aramaGenislik,
+          child: Container(
+            decoration: BoxDecoration(
+              color: r.surfaceRaised,
+              borderRadius: BorderRadius.circular(UzakKose.md),
+              border: Border.all(color: r.border),
+              boxShadow: UzakGolge.yuzen,
+            ),
+            child: Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(UzakKose.md),
+                onTap: _baglan,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: UzakBosluk.s12, vertical: UzakBosluk.s12),
+                  child: Row(
                     children: [
-                      const UzakGuncellemeBandi(),
-                      if (widget.ustKart != null)
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 360),
-                            child: widget.ustKart!,
-                          ),
+                      Icon(Icons.arrow_forward_rounded,
+                          size: 18, color: r.textMuted),
+                      const SizedBox(width: UzakBosluk.s12),
+                      Expanded(
+                        child: Text.rich(
+                          TextSpan(children: [
+                            TextSpan(
+                                text: formatID(id),
+                                style: UzakYazi.id(r, boyut: 14, renk: r.text)),
+                            TextSpan(
+                                text: ' ID\'sine bağlan',
+                                style: UzakYazi.body(r)),
+                          ]),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                      const CihazlarimPaneli(),
-                      const SizedBox(height: 14),
-                      const UzakPaylasKarti(),
-                      const SizedBox(height: 26),
-                      LayoutBuilder(builder: (context, c) {
-                        if (c.maxWidth < 640) {
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              _idIleBaglan(context),
-                              const SizedBox(height: 14),
-                              _sonBaglantilar(context),
-                            ],
-                          );
-                        }
-                        return Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(child: _idIleBaglan(context)),
-                            const SizedBox(width: 14),
-                            Expanded(child: _sonBaglantilar(context)),
-                          ],
-                        );
-                      }),
+                      ),
+                      Text('↵', style: UzakYazi.small(r)),
                     ],
                   ),
                 ),
               ),
             ),
           ),
-          ChangeNotifierProvider.value(
-            value: gFFI.serverModel,
-            child: const OnlineStatusWidget(),
-          ),
-        ],
+        ),
       ),
     );
   }
-}
 
-/// Sağ üstteki hesap düğmesi: kayıtlı hesaplar arasında tek tıkla geçiş, hesap ekle, çıkış.
-class UzakHesapMenusu extends StatelessWidget {
-  const UzakHesapMenusu({Key? key}) : super(key: key);
-
-  static Widget _harf(BuildContext context, String ad, {double r = 13}) {
-    final renk = Theme.of(context).colorScheme.primary;
-    return CircleAvatar(
-      radius: r,
-      backgroundColor: renk.withOpacity(0.15),
-      child: Text(ad.isEmpty ? '?' : ad.characters.first.toUpperCase(),
-          style: TextStyle(
-              fontSize: r * 0.95, color: renk, fontWeight: FontWeight.w700)),
+  Widget _sonBaglantilar(UzakRenk r) {
+    final hesapta = CihazlarimPaneli.idler.value;
+    final a = _arama.text.trim().toLowerCase();
+    final aId = a.replaceAll(' ', '');
+    final List<Peer> l = gFFI.recentPeersModel.peers.where((p) {
+      if (hesapta.contains(p.id)) return false;
+      if (a.isEmpty) return true;
+      final ad = p.alias.isNotEmpty ? p.alias : p.hostname;
+      return ad.toLowerCase().contains(a) ||
+          (aId.isNotEmpty && p.id.contains(aId));
+    }).take(6).toList();
+    if (l.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: UzakBosluk.s32),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('Son bağlanılanlar', style: UzakYazi.h2(r)),
+          const SizedBox(height: UzakBosluk.s8),
+          ...l.map((p) {
+            final ad = p.alias.isNotEmpty
+                ? p.alias
+                : (p.hostname.isNotEmpty ? p.hostname : formatID(p.id));
+            return Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(UzakKose.sm),
+                onTap: () => connect(context, p.id),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                      vertical: UzakBosluk.s8, horizontal: UzakBosluk.s8),
+                  child: Row(
+                    children: [
+                      Icon(uzakCihazIkonu(p.platform),
+                          size: 18, color: r.textMuted),
+                      const SizedBox(width: UzakBosluk.s12),
+                      Expanded(
+                        child: Text(ad,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: UzakYazi.body(r)),
+                      ),
+                      Text(formatID(p.id), style: UzakYazi.id(r, boyut: 12)),
+                      const SizedBox(width: UzakBosluk.s8),
+                      Icon(Icons.chevron_right_rounded,
+                          size: 18, color: r.textFaint),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          }),
+        ],
+      ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final r = UzakRenk.of(context);
+    return Material(
+      color: r.bg,
+      child: DefaultTextStyle(
+        style: UzakYazi.body(r),
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Column(
+              children: [
+                _baslik(r),
+                const UzakPaylasBandi(),
+                Expanded(
+                  child: SingleChildScrollView(
+                    controller: _kaydirma,
+                    padding: const EdgeInsets.all(UzakBosluk.s32),
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(
+                            maxWidth: UzakBosluk.icerikGenislik),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            const UzakGuncellemeBandi(),
+                            if (widget.ustKart != null)
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: ConstrainedBox(
+                                  constraints:
+                                      const BoxConstraints(maxWidth: 360),
+                                  child: widget.ustKart!,
+                                ),
+                              ),
+                            CihazlarimPaneli(
+                                arama: _aramaMetni, idOdakla: _idOdakla),
+                            _sonBaglantilar(r),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                ChangeNotifierProvider.value(
+                  value: gFFI.serverModel,
+                  child: const OnlineStatusWidget(),
+                ),
+              ],
+            ),
+            _oneri(r),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Sağ üstteki hesap düğmesi: etkin hesap üstte, diğer kayıtlı hesaplar tek tıkla, hesap ekle, güncellemeler, çıkış.
+class UzakHesapMenusu extends StatelessWidget {
+  const UzakHesapMenusu({Key? key}) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    final r = UzakRenk.of(context);
     return PopupMenuButton<String>(
       tooltip: 'Hesaplar',
-      offset: const Offset(0, 42),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      offset: const Offset(0, 48),
+      color: r.surfaceRaised,
+      surfaceTintColor: Colors.transparent,
+      elevation: 12,
+      constraints: const BoxConstraints(minWidth: 264),
+      shape: UzakMenu.sekil(r),
       itemBuilder: (context) {
         final etkin = gFFI.userModel.userName.value;
         final hesaplar = UzakHesaplar.liste();
+        final digerleri = hesaplar
+            .where((h) => h.ad.toLowerCase() != etkin.toLowerCase())
+            .toList();
+        PopupMenuItem<String> satir(String deger, IconData ikon, String ad,
+            {Color? renk}) {
+          return PopupMenuItem<String>(
+            value: deger,
+            child: Row(children: [
+              Icon(ikon, size: 18, color: renk ?? r.textMuted),
+              const SizedBox(width: UzakBosluk.s12),
+              Text(ad, style: UzakYazi.body(r, renk: renk)),
+            ]),
+          );
+        }
+
         return [
-          ...hesaplar.map((h) {
-            final secili = h.ad.toLowerCase() == etkin.toLowerCase();
-            return PopupMenuItem<String>(
-              value: 'h:${h.ad}',
-              child: Row(
-                children: [
-                  _harf(context, h.ad, r: 12),
-                  const SizedBox(width: 10),
+          if (etkin.isNotEmpty)
+            PopupMenuItem<String>(
+              value: 'etkin',
+              height: 56,
+              child: Row(children: [
+                UzakAvatar(etkin, boyut: 32),
+                const SizedBox(width: UzakBosluk.s12),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(etkin,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: UzakYazi.body(r)
+                              .copyWith(fontWeight: FontWeight.w700)),
+                      Text('Bu bilgisayar bu hesapta',
+                          style: UzakYazi.caption(r)),
+                    ],
+                  ),
+                ),
+                Icon(Icons.check_rounded, size: 18, color: r.accent),
+              ]),
+            ),
+          ...digerleri.map((h) => PopupMenuItem<String>(
+                value: 'h:${h.ad}',
+                child: Row(children: [
+                  UzakAvatar(h.ad, boyut: 24),
+                  const SizedBox(width: UzakBosluk.s12),
                   Expanded(
                       child: Text(h.ad,
-                          style: TextStyle(
-                              fontWeight:
-                                  secili ? FontWeight.w700 : FontWeight.w400))),
-                  if (secili)
-                    Icon(Icons.check,
-                        size: 18, color: Theme.of(context).colorScheme.primary),
-                ],
-              ),
-            );
-          }),
-          if (hesaplar.isNotEmpty) const PopupMenuDivider(),
-          const PopupMenuItem<String>(
-            value: 'guncelleme',
-            child: Row(children: [
-              Icon(Icons.system_update_alt, size: 20),
-              SizedBox(width: 10),
-              Text('Güncellemeler'),
-            ]),
-          ),
-          const PopupMenuItem<String>(
-            value: 'ekle',
-            child: Row(children: [
-              Icon(Icons.person_add_alt_1_outlined, size: 20),
-              SizedBox(width: 10),
-              Text('Hesap ekle'),
-            ]),
-          ),
-          const PopupMenuItem<String>(
-            value: 'cikis',
-            child: Row(children: [
-              Icon(Icons.logout, size: 20),
-              SizedBox(width: 10),
-              Text('Çıkış yap'),
-            ]),
-          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: UzakYazi.body(r))),
+                ]),
+              )),
+          const PopupMenuDivider(),
+          satir('ekle', Icons.person_add_alt_1_outlined, 'Hesap ekle'),
+          satir('guncelleme', Icons.system_update_alt_rounded, 'Güncellemeler'),
+          const PopupMenuDivider(),
+          satir('cikis', Icons.logout_rounded, 'Çıkış yap', renk: r.danger),
         ];
       },
       onSelected: (v) async {
@@ -349,33 +516,34 @@ class UzakHesapMenusu extends StatelessWidget {
           final ad = v.substring(2);
           for (final h in UzakHesaplar.liste()) {
             if (h.ad.toLowerCase() == ad.toLowerCase()) {
-              await UzakHesaplar.gec(h);
+              await UzakHesaplar.gecVeBildir(h);
               break;
             }
           }
         }
       },
       child: Container(
-        padding: const EdgeInsets.fromLTRB(6, 5, 10, 5),
+        height: 40,
+        padding: const EdgeInsets.fromLTRB(6, 0, UzakBosluk.s8, 0),
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(20),
-          border:
-              Border.all(color: Theme.of(context).dividerColor.withOpacity(0.5)),
+          borderRadius: BorderRadius.circular(UzakKose.md),
+          border: Border.all(color: r.border),
         ),
         child: Obx(() {
           final ad = gFFI.userModel.userName.value;
           return Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              _harf(context, ad),
-              const SizedBox(width: 8),
+              UzakAvatar(ad, boyut: 28),
+              const SizedBox(width: UzakBosluk.s8),
               ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 160),
+                constraints: const BoxConstraints(maxWidth: 140),
                 child: Text(ad,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontWeight: FontWeight.w600)),
+                    style: UzakYazi.small(r, renk: r.text)
+                        .copyWith(fontWeight: FontWeight.w600)),
               ),
-              const Icon(Icons.expand_more, size: 18),
+              Icon(Icons.expand_more_rounded, size: 18, color: r.textMuted),
             ],
           );
         }),

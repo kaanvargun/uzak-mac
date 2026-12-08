@@ -9,6 +9,7 @@ import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:get/get.dart';
 
 import '../../uzak_surum.dart';
+import 'uzak_tema.dart';
 
 class UzakGuncelleme {
   static final durum = <String, dynamic>{}.obs;
@@ -352,55 +353,48 @@ class UzakGuncellemeBandi extends StatelessWidget {
       if (asama != 'hazir' && asama != 'kuruluyor' && asama != 'indiriliyor') {
         return const SizedBox.shrink();
       }
-      final (baslik, _, ikon, renk) = UzakGuncelleme.gorunum(context);
+      final (baslik, _, ikon, _) = UzakGuncelleme.gorunum(context);
+      final r = UzakRenk.of(context);
       return Padding(
-        padding: const EdgeInsets.only(bottom: 16),
+        padding: const EdgeInsets.only(bottom: UzakBosluk.s16),
         child: Material(
-          color: renk.withOpacity(0.10),
-          borderRadius: BorderRadius.circular(12),
+          color: r.surface,
+          borderRadius: BorderRadius.circular(UzakKose.md),
           child: InkWell(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(UzakKose.md),
             onTap: () => UzakGuncelleme.pencere(context),
             child: Container(
-              padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+              padding: const EdgeInsets.fromLTRB(
+                  UzakBosluk.s16, UzakBosluk.s8, UzakBosluk.s8, UzakBosluk.s8),
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: renk.withOpacity(0.3)),
+                borderRadius: BorderRadius.circular(UzakKose.md),
+                border: Border.all(color: r.warning.withOpacity(0.5)),
               ),
               child: Row(children: [
-                Icon(ikon, color: renk, size: 22),
-                const SizedBox(width: 12),
+                Icon(ikon, color: r.warning, size: 22),
+                const SizedBox(width: UzakBosluk.s12),
                 Expanded(
                   child: Text(
                       asama == 'hazir'
                           ? '$baslik · yeniden başlatınca kurulur'
                           : baslik,
-                      style: const TextStyle(fontWeight: FontWeight.w600)),
+                      style: UzakYazi.body(r)
+                          .copyWith(fontWeight: FontWeight.w600)),
                 ),
-                TextButton(
-                  onPressed: () => UzakGuncelleme.pencere(context),
-                  child: const Text('Ayrıntılar'),
-                ),
+                UzakDugme('Ayrıntılar',
+                    kucuk: true,
+                    tur: UzakDugmeTur.metin,
+                    onPressed: () => UzakGuncelleme.pencere(context)),
                 if (asama == 'hazir') ...[
-                  const SizedBox(width: 4),
-                  ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                        backgroundColor: renk,
-                        foregroundColor: Colors.white,
-                        elevation: 0),
-                    onPressed: () => UzakGuncelleme.kur(),
-                    icon: const Icon(Icons.restart_alt, size: 18),
-                    label: const Text('Yeniden başlat'),
-                  ),
-                  IconButton(
-                    tooltip: 'Sonra',
-                    icon: Icon(Icons.close,
-                        size: 18, color: Theme.of(context).hintColor),
-                    onPressed: () {
-                      UzakGuncelleme._bantKapatildi = true;
-                      UzakGuncelleme.durum.refresh();
-                    },
-                  ),
+                  const SizedBox(width: UzakBosluk.s4),
+                  UzakDugme('Yeniden başlat',
+                      kucuk: true,
+                      ikon: Icons.restart_alt_rounded,
+                      onPressed: () => UzakGuncelleme.kur()),
+                  UzakIkonDugme(Icons.close_rounded, 'Sonra', onPressed: () {
+                    UzakGuncelleme._bantKapatildi = true;
+                    UzakGuncelleme.durum.refresh();
+                  }),
                 ],
               ]),
             ),

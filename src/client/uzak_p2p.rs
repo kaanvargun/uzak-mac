@@ -39,8 +39,8 @@ pub enum Olay {
     Bitti,
 }
 
-/// Varsayılan KAPALI: webrtc-rs DataChannel görüntü taşırken tıkanıyor (fps 10'a iniyor) ve host
-/// 20-90 sn'de bir "Reset by the peer" ile kesiyordu (2026-12-05 log). Açmak için "uzak-p2p" = "Y".
+/// Varsayılan KAPALI: gerçek ağda doğrulanana dek. 2026-12-05 kopmalarının (fps düşüşü, 30+ sn'de
+/// "Reset by the peer") nedeni `oku`daki yutulan TestDelay idi. Açmak için "uzak-p2p" = "Y".
 pub fn acik() -> bool {
     LocalConfig::get_option("uzak-p2p") == "Y"
 }
@@ -185,11 +185,19 @@ async fn kur(
 }
 
 async fn oku(stream: &mut Stream, sinir: Instant) -> ResultType<Message> {
-    let bytes: BytesMut = timeout_at(sinir, stream.next())
-        .await
-        .map_err(|_| anyhow!("zaman aşımı"))?
-        .ok_or_else(|| anyhow!("bağlantı kapandı"))??;
-    Ok(Message::parse_from_bytes(&bytes)?)
+    loop {
+        let bytes: BytesMut = timeout_at(sinir, stream.next())
+            .await
+            .map_err(|_| anyhow!("zaman aşımı"))?
+            .ok_or_else(|| anyhow!("bağlantı kapandı"))??;
+        let msg = Message::parse_from_bytes(&bytes)?;
+        // Host ilk TestDelay'i girişten önce yollar ve cevabı gelene dek yenisini yollamaz: burada
+        // yutulursa gecikme ölçümü sonsuza büyür (fps düşer) ve boştaki oturum 30 sn'de "Timeout" ile kesilir.
+        match msg.union {
+            Some(message::Union::TestDelay(t)) => super::handle_test_delay(t, stream).await,
+            _ => return Ok(msg),
+        }
+    }
 }
 
 /// Client::secure_connection'ın WebRTC kolu; host anahtarı relay oturumunda doğrulanmış olandır.
@@ -336,5 +344,53 @@ async fn giris(
                 _ => bail!("boş giriş cevabı"),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use base::message_proto::{Hash, LoginResponse, PeerInfo, TestDelay};
+    use hbb_common::{socket_client::connect_tcp, tcp::FramedStream};
+
+    /// Host ilk TestDelay'i Hash ile LoginResponse arasında yollar; sessiz giriş onu cevaplamalı.
+    #[tokio::test]
+    async fn test_giris_test_delay_cevaplar() {
+        let listener = hbb_common::tcp::new_listener("127.0.0.1:0", false)
+            .await
+            .unwrap();
+        let host = listener.local_addr().unwrap().to_string();
+        let (tx, rx) = oneshot::channel();
+        tokio::spawn(async move {
+            let (stream, addr) = listener.accept().await.unwrap();
+            let mut s = FramedStream::from(stream, addr);
+            let mut msg = Message::new();
+            msg.set_hash(Hash::new());
+            s.send(&msg).await.unwrap();
+            let mut msg = Message::new();
+            msg.set_test_delay(TestDelay::new());
+            s.send(&msg).await.unwrap();
+            let mut cevap = false;
+            let mut giris = false;
+            while !(cevap && giris) {
+                let bytes = s.next().await.unwrap().unwrap();
+                match Message::parse_from_bytes(&bytes).unwrap().union {
+                    Some(message::Union::TestDelay(_)) => cevap = true,
+                    Some(message::Union::LoginRequest(_)) => giris = true,
+                    _ => {}
+                }
+            }
+            let mut lr = LoginResponse::new();
+            lr.set_peer_info(PeerInfo::new());
+            let mut msg = Message::new();
+            msg.set_login_response(lr);
+            s.send(&msg).await.unwrap();
+            tx.send(()).ok();
+        });
+        let mut stream = connect_tcp(host, 3000).await.unwrap();
+        let lc = Arc::new(RwLock::new(LoginConfigHandler::default()));
+        let sinir = Instant::now() + Duration::from_secs(5);
+        giris(&mut stream, &lc, "x", sinir).await.unwrap();
+        rx.await.unwrap();
     }
 }

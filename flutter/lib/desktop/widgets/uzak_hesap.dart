@@ -2,7 +2,9 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart' hide Dialog;
 import 'package:flutter_hbb/common/formatter/id_formatter.dart';
 import 'package:flutter_hbb/common/hbbs/hbbs.dart';
@@ -10,6 +12,7 @@ import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:get/get.dart';
 
 import '../../utils/http_service.dart' as http;
+import 'uzak_tema.dart';
 
 /// Kayıtlı bir hesap. Jeton diskte RustDesk yapılandırma şifrelemesiyle saklanır
 /// (Rust tarafı 'uzak-hesaplar' ve 'access_token' yerel ayarlarını şifreler).
@@ -98,6 +101,14 @@ class UzakHesaplar {
     return true;
   }
 
+  /// gec() + geçiş olduysa "Artık X hesabındasın" bildirimi.
+  static Future<bool> gecVeBildir(UzakHesap h) async {
+    final zatenEtkin = _ayni(h.ad, gFFI.userModel.userName.value);
+    final ok = await gec(h);
+    if (ok && !zatenEtkin) showToast('Artık ${h.ad} hesabındasın');
+    return ok;
+  }
+
   /// Etkin hesaptan çıkar; başka kayıtlı hesap varsa ona geçer.
   static Future<void> cikis() async {
     final ad = gFFI.userModel.userName.value;
@@ -110,14 +121,21 @@ class UzakHesaplar {
 
   static Future<void> hesapEkle(BuildContext context) async {
     await etkiniKaydet();
+    if (!context.mounted) return;
+    final r = UzakRenk.of(context);
     await showDialog(
       context: context,
       builder: (ctx) => Dialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        backgroundColor: r.surfaceRaised,
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(UzakKose.lg),
+          side: BorderSide(color: r.border),
+        ),
         clipBehavior: Clip.antiAlias,
         child: SizedBox(
           width: 400,
-          height: 480,
+          height: 540,
           child: UzakGirisSayfasi(
             onBasarili: () => Navigator.of(ctx).pop(),
             onIptal: () => Navigator.of(ctx).pop(),
@@ -212,108 +230,118 @@ class _UzakGirisSayfasiState extends State<UzakGirisSayfasi> {
     }
   }
 
-  Widget _alan(TextEditingController c, String etiket, IconData ikon,
+  Widget _alan(UzakRenk r, TextEditingController c, String etiket,
       {bool gizli = false, bool odak = false}) {
-    return TextField(
-      controller: c,
-      obscureText: gizli,
-      autofocus: odak,
-      enabled: !_mesgul,
-      onSubmitted: (_) => _gonder(),
-      decoration: InputDecoration(
-        labelText: etiket,
-        prefixIcon: Icon(ikon, size: 20),
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-        isDense: true,
+    return Padding(
+      padding: const EdgeInsets.only(bottom: UzakBosluk.s16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(etiket,
+              style: UzakYazi.small(r, renk: r.text)
+                  .copyWith(fontWeight: FontWeight.w600)),
+          const SizedBox(height: 6),
+          TextField(
+            controller: c,
+            obscureText: gizli,
+            autofocus: odak,
+            enabled: !_mesgul,
+            onSubmitted: (_) => _gonder(),
+            cursorColor: r.text,
+            style: UzakYazi.body(r),
+            decoration: uzakAlanSusu(r, hata: _hata.isNotEmpty),
+          ),
+        ],
       ),
-    ).marginOnly(bottom: 14);
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final renk = Theme.of(context).colorScheme.primary;
+    final r = UzakRenk.of(context);
     final diyalog = widget.onIptal != null;
     return Container(
-      color: Theme.of(context).scaffoldBackgroundColor,
+      color: diyalog ? r.surfaceRaised : r.bg,
       alignment: Alignment.center,
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: SizedBox(
-          width: 340,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Center(
-                child: Container(
-                  width: 56,
-                  height: 56,
-                  decoration: BoxDecoration(
-                    color: renk.withOpacity(0.12),
-                    borderRadius: BorderRadius.circular(16),
+      child: Material(
+        type: MaterialType.transparency,
+        child: DefaultTextStyle(
+          style: UzakYazi.body(r),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(UzakBosluk.s24),
+            child: SizedBox(
+              width: 340,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 56,
+                      height: 56,
+                      decoration: BoxDecoration(
+                        color: r.surface,
+                        borderRadius: BorderRadius.circular(UzakKose.lg),
+                        border: Border.all(color: r.border),
+                      ),
+                      child: Icon(Icons.desktop_windows_rounded,
+                          color: r.text, size: 28),
+                    ),
                   ),
-                  child: Icon(Icons.desktop_windows_rounded,
-                      color: renk, size: 30),
-                ),
+                  const SizedBox(height: UzakBosluk.s16),
+                  Text(diyalog ? 'Hesap ekle' : 'Uzak',
+                      textAlign: TextAlign.center, style: UzakYazi.display(r)),
+                  const SizedBox(height: UzakBosluk.s4),
+                  Text(
+                    _kayit
+                        ? 'Yeni hesap oluştur'
+                        : 'Devam etmek için hesabına giriş yap',
+                    textAlign: TextAlign.center,
+                    style: UzakYazi.body(r, renk: r.textMuted),
+                  ),
+                  const SizedBox(height: UzakBosluk.s24),
+                  _alan(r, _ad, 'Kullanıcı adı', odak: true),
+                  _alan(r, _sifre, 'Şifre', gizli: true),
+                  if (_kayit) _alan(r, _sifre2, 'Şifre (tekrar)', gizli: true),
+                  if (_hata.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: UzakBosluk.s12),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(Icons.error_outline_rounded,
+                              size: 16, color: r.danger),
+                          const SizedBox(width: 6),
+                          Expanded(
+                              child: Text(_hata,
+                                  style: UzakYazi.small(r, renk: r.danger))),
+                        ],
+                      ),
+                    ),
+                  UzakDugme(_kayit ? 'Kayıt ol' : 'Giriş yap',
+                      tur: UzakDugmeTur.birincil,
+                      genis: true,
+                      yukleniyor: _mesgul,
+                      onPressed: _gonder),
+                  const SizedBox(height: UzakBosluk.s8),
+                  UzakDugme(
+                      _kayit
+                          ? 'Hesabın var mı? Giriş yap'
+                          : 'Hesabın yok mu? Kayıt ol',
+                      tur: UzakDugmeTur.metin,
+                      onPressed: _mesgul
+                          ? null
+                          : () => setState(() {
+                                _kayit = !_kayit;
+                                _hata = '';
+                              })),
+                  if (diyalog)
+                    UzakDugme('İptal',
+                        tur: UzakDugmeTur.metin,
+                        onPressed: _mesgul ? null : widget.onIptal),
+                ],
               ),
-              const SizedBox(height: 14),
-              Text(diyalog ? 'Hesap ekle' : 'Uzak',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                      fontSize: 26, fontWeight: FontWeight.w700)),
-              const SizedBox(height: 6),
-              Text(
-                _kayit
-                    ? 'Yeni hesap oluştur'
-                    : 'Devam etmek için hesabınıza giriş yapın',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: Theme.of(context).hintColor),
-              ),
-              const SizedBox(height: 24),
-              _alan(_ad, 'Kullanıcı adı', Icons.person_outline, odak: true),
-              _alan(_sifre, 'Şifre', Icons.lock_outline, gizli: true),
-              if (_kayit)
-                _alan(_sifre2, 'Şifre (tekrar)', Icons.lock_outline,
-                    gizli: true),
-              if (_hata.isNotEmpty)
-                Text(_hata,
-                        style: const TextStyle(color: Colors.red),
-                        textAlign: TextAlign.center)
-                    .marginOnly(bottom: 12),
-              SizedBox(
-                height: 44,
-                child: ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10))),
-                  onPressed: _mesgul ? null : _gonder,
-                  child: _mesgul
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2))
-                      : Text(_kayit ? 'Kayıt ol' : 'Giriş yap',
-                          style: const TextStyle(fontSize: 15)),
-                ),
-              ),
-              const SizedBox(height: 8),
-              TextButton(
-                onPressed: _mesgul
-                    ? null
-                    : () => setState(() {
-                          _kayit = !_kayit;
-                          _hata = '';
-                        }),
-                child: Text(_kayit
-                    ? 'Hesabın var mı? Giriş yap'
-                    : 'Hesabın yok mu? Kayıt ol'),
-              ),
-              if (diyalog)
-                TextButton(
-                  onPressed: _mesgul ? null : widget.onIptal,
-                  child: const Text('İptal'),
-                ),
-            ],
+            ),
           ),
         ),
       ),
@@ -327,35 +355,63 @@ class _Cihaz {
   final String os;
   final bool cevrimici;
   final bool buCihaz;
-  _Cihaz(this.id, this.ad, this.os, this.cevrimici, this.buCihaz);
+  final int sonGorulme;
+  _Cihaz(this.id, this.ad, this.os, this.cevrimici, this.buCihaz,
+      this.sonGorulme);
+}
+
+enum _DigerDurum { tamam, suresiDolmus, hata }
+
+class _DigerHesap {
+  final UzakHesap hesap;
+  final _DigerDurum durum;
+  final List<_Cihaz> cihazlar;
+  _DigerHesap(this.hesap, this.durum, this.cihazlar);
 }
 
 IconData uzakCihazIkonu(String os) {
   final o = os.toLowerCase();
-  if (o.contains('android') || o.contains('ios')) return Icons.smartphone;
-  if (o.contains('mac')) return Icons.laptop_mac;
-  if (o.contains('linux')) return Icons.computer;
-  return Icons.desktop_windows_outlined;
+  if (o.contains('android') || o.contains('ios')) {
+    return Icons.smartphone_rounded;
+  }
+  if (o.contains('mac')) return Icons.laptop_mac_rounded;
+  if (o.contains('linux')) return Icons.computer_rounded;
+  return Icons.desktop_windows_rounded;
 }
 
 /// Ana ekrandaki "Cihazlarım" listesi: hesaba bağlı cihazlar, çevrimiçiler üstte, tek tıkla bağlan.
 class CihazlarimPaneli extends StatefulWidget {
-  const CihazlarimPaneli({Key? key}) : super(key: key);
+  /// Hesaptaki (etkin hesap) cihaz ID'leri; ana ekran "Son bağlantılar"da çakışanları gizler.
+  static final idler = ValueNotifier<Set<String>>(<String>{});
+
+  /// Başlıktaki arama/ID alanının metni: cihazlar süzülür.
+  final ValueListenable<String>? arama;
+
+  /// "ID ile bağlan" yardımı: arama alanına odaklanır.
+  final VoidCallback? idOdakla;
+  const CihazlarimPaneli({Key? key, this.arama, this.idOdakla})
+      : super(key: key);
 
   @override
   State<CihazlarimPaneli> createState() => _CihazlarimPaneliState();
 }
 
 class _CihazlarimPaneliState extends State<CihazlarimPaneli> {
+  static const double _aralik = UzakBosluk.s16;
+
   List<_Cihaz> _liste = [];
   bool _yuklendi = false;
   String _hata = '';
+  Map<String, _DigerHesap> _diger = {};
+  final Set<String> _acik = {};
+  final _digerAnahtar = GlobalKey();
   Timer? _zamanlayici;
   Worker? _hesapIzleyici;
 
   @override
   void initState() {
     super.initState();
+    widget.arama?.addListener(_aramaDegisti);
     _yenile();
     _zamanlayici =
         Timer.periodic(const Duration(seconds: 15), (_) => _yenile());
@@ -368,9 +424,44 @@ class _CihazlarimPaneliState extends State<CihazlarimPaneli> {
 
   @override
   void dispose() {
+    widget.arama?.removeListener(_aramaDegisti);
     _zamanlayici?.cancel();
     _hesapIzleyici?.dispose();
     super.dispose();
+  }
+
+  void _aramaDegisti() {
+    if (mounted) setState(() {});
+  }
+
+  String get _ara => (widget.arama?.value ?? '').trim().toLowerCase();
+
+  bool _eslesir(_Cihaz c) {
+    final a = _ara;
+    if (a.isEmpty) return true;
+    final aId = a.replaceAll(' ', '');
+    if (c.ad.toLowerCase().contains(a)) return true;
+    return aId.isNotEmpty && c.id.contains(aId);
+  }
+
+  List<_Cihaz> _cihazlariCoz(Map j) {
+    final l = <_Cihaz>[];
+    for (final d in (j['cihazlar'] as List? ?? [])) {
+      l.add(_Cihaz(
+          (d['id'] ?? '').toString(),
+          (d['ad'] ?? '').toString(),
+          (d['os'] ?? '').toString(),
+          d['cevrimici'] == true,
+          d['bu_cihaz'] == true,
+          num.tryParse('${d['son_gorulme'] ?? 0}')?.toInt() ?? 0));
+    }
+    // Çevrimiçiler önde, bu cihaz en sonda
+    l.sort((a, b) {
+      if (a.buCihaz != b.buCihaz) return a.buCihaz ? 1 : -1;
+      if (a.cevrimici != b.cevrimici) return a.cevrimici ? -1 : 1;
+      return a.ad.toLowerCase().compareTo(b.ad.toLowerCase());
+    });
+    return l;
   }
 
   Future<void> _yenile() async {
@@ -391,21 +482,8 @@ class _CihazlarimPaneliState extends State<CihazlarimPaneli> {
       if (j is! Map || j['error'] != null) {
         throw (j is Map ? j['error'] : null) ?? 'HTTP ${r.statusCode}';
       }
-      final l = <_Cihaz>[];
-      for (final d in (j['cihazlar'] as List? ?? [])) {
-        l.add(_Cihaz(
-            (d['id'] ?? '').toString(),
-            (d['ad'] ?? '').toString(),
-            (d['os'] ?? '').toString(),
-            d['cevrimici'] == true,
-            d['bu_cihaz'] == true));
-      }
-      // Çevrimiçiler önde, bu cihaz en sonda
-      l.sort((a, b) {
-        if (a.buCihaz != b.buCihaz) return a.buCihaz ? 1 : -1;
-        if (a.cevrimici != b.cevrimici) return a.cevrimici ? -1 : 1;
-        return a.ad.toLowerCase().compareTo(b.ad.toLowerCase());
-      });
+      final l = _cihazlariCoz(j);
+      CihazlarimPaneli.idler.value = l.map((c) => c.id).toSet();
       if (mounted) {
         setState(() {
           _liste = l;
@@ -422,34 +500,79 @@ class _CihazlarimPaneliState extends State<CihazlarimPaneli> {
         });
       }
     }
+    await _digerleriYenile();
+  }
+
+  Future<_DigerHesap> _digerCek(UzakHesap h) async {
+    try {
+      final url = await bind.mainGetApiServer();
+      final r = await http
+          .post(Uri.parse('$url/api/uzak/cihazlar'),
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': 'Bearer ${h.jeton}',
+              },
+              body: '{}')
+          .timeout(const Duration(seconds: 10));
+      if (r.statusCode == 401) {
+        return _DigerHesap(h, _DigerDurum.suresiDolmus, []);
+      }
+      final j = jsonDecode(decode_http_response(r));
+      if (j is! Map || j['error'] != null) {
+        return _DigerHesap(h, _DigerDurum.hata, []);
+      }
+      return _DigerHesap(h, _DigerDurum.tamam,
+          _cihazlariCoz(j).where((c) => !c.buCihaz).toList());
+    } catch (e) {
+      debugPrint('Diğer hesap cihazları alınamadı: $e');
+      return _DigerHesap(h, _DigerDurum.hata, []);
+    }
+  }
+
+  Future<void> _digerleriYenile() async {
+    final etkin = gFFI.userModel.userName.value.toLowerCase();
+    final hesaplar = UzakHesaplar.liste()
+        .where((h) => h.ad.toLowerCase() != etkin)
+        .toList();
+    final yeni = <String, _DigerHesap>{};
+    await Future.wait(hesaplar.map((h) async {
+      yeni[h.ad.toLowerCase()] = await _digerCek(h);
+    }));
+    if (mounted) setState(() => _diger = yeni);
   }
 
   Future<void> _adDegistir(_Cihaz c) async {
     final ctl = TextEditingController(text: c.ad);
+    final r = UzakRenk.of(context);
     final yeni = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Cihazın adı'),
-        content: SizedBox(
-          width: 320,
-          child: TextField(
-            controller: ctl,
-            autofocus: true,
-            maxLength: 40,
-            decoration: InputDecoration(
-              hintText: formatID(c.id),
-              helperText: 'Boş bırakırsan bilgisayarın kendi adı kullanılır',
+      builder: (ctx) => UzakDiyalog(
+        baslik: 'Cihazın adı',
+        icerik: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              controller: ctl,
+              autofocus: true,
+              maxLength: 40,
+              cursorColor: r.text,
+              style: UzakYazi.body(r),
+              decoration: uzakAlanSusu(r, ipucu: formatID(c.id)),
+              onSubmitted: (v) => Navigator.of(ctx).pop(v),
             ),
-            onSubmitted: (v) => Navigator.of(ctx).pop(v),
-          ),
+            const SizedBox(height: UzakBosluk.s8),
+            Text('Boş bırakırsan bilgisayarın kendi adı kullanılır',
+                style: UzakYazi.small(r)),
+          ],
         ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Vazgeç')),
-          ElevatedButton(
-              onPressed: () => Navigator.of(ctx).pop(ctl.text),
-              child: const Text('Kaydet')),
+        eylemler: [
+          UzakDugme('Vazgeç',
+              tur: UzakDugmeTur.metin,
+              onPressed: () => Navigator.of(ctx).pop()),
+          UzakDugme('Kaydet',
+              tur: UzakDugmeTur.birincil,
+              onPressed: () => Navigator.of(ctx).pop(ctl.text)),
         ],
       ),
     );
@@ -458,13 +581,13 @@ class _CihazlarimPaneliState extends State<CihazlarimPaneli> {
       final url = await bind.mainGetApiServer();
       final h = getHttpHeaders();
       h['Content-Type'] = 'application/json';
-      final r = await http
+      final resp = await http
           .post(Uri.parse('$url/api/uzak/cihaz-ad'),
               headers: h, body: jsonEncode({'id': c.id, 'ad': yeni.trim()}))
           .timeout(const Duration(seconds: 10));
-      final j = jsonDecode(decode_http_response(r));
+      final j = jsonDecode(decode_http_response(resp));
       if (j is! Map || j['ok'] != true) {
-        throw (j is Map ? j['error'] : null) ?? 'HTTP ${r.statusCode}';
+        throw (j is Map ? j['error'] : null) ?? 'HTTP ${resp.statusCode}';
       }
       await _yenile();
     } catch (e) {
@@ -472,163 +595,535 @@ class _CihazlarimPaneliState extends State<CihazlarimPaneli> {
     }
   }
 
-  Widget _kart(BuildContext context, _Cihaz c) {
-    final tema = Theme.of(context);
-    final ad = c.ad.isEmpty ? formatID(c.id) : c.ad;
-    final ipucu = tema.hintColor;
-    final birincil = tema.colorScheme.primary;
-    final durum =
-        c.buCihaz ? 'Bu cihaz' : (c.cevrimici ? 'Çevrimiçi' : 'Çevrimdışı');
-    final durumRenk = c.buCihaz
-        ? ipucu
-        : (c.cevrimici ? const Color(0xFF22A559) : ipucu);
+  Future<void> _digerOnay(UzakHesap h, _Cihaz c) async {
+    final r = UzakRenk.of(context);
+    final tamam = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => UzakDiyalog(
+        baslik: '${h.ad} hesabına geçilsin mi?',
+        icerik: Text(
+            '${h.ad} hesabına geçilecek; bu bilgisayar da ${h.ad} hesabının cihazları arasında görünecek.',
+            style: UzakYazi.body(r, renk: r.textMuted)),
+        eylemler: [
+          UzakDugme('Vazgeç',
+              tur: UzakDugmeTur.metin,
+              onPressed: () => Navigator.of(ctx).pop(false)),
+          UzakDugme('Geç ve bağlan',
+              tur: UzakDugmeTur.birincil,
+              onPressed: () => Navigator.of(ctx).pop(true)),
+        ],
+      ),
+    );
+    if (tamam != true) return;
+    if (!await UzakHesaplar.gecVeBildir(h)) return;
+    if (mounted) connect(context, c.id);
+  }
+
+  Widget _izgara(List<Widget> Function(double kartGenislik) cocuklar) {
+    return LayoutBuilder(builder: (context, k) {
+      final n = ((k.maxWidth + _aralik) / (UzakBosluk.kartMin + _aralik))
+          .floor()
+          .clamp(1, 8);
+      final w = (k.maxWidth - _aralik * (n - 1)) / n;
+      return Wrap(
+        spacing: _aralik,
+        runSpacing: _aralik,
+        children: cocuklar(w),
+      );
+    });
+  }
+
+  Widget _iskeletKart(UzakRenk r, double w) {
     return SizedBox(
-      width: 220,
-      child: Material(
-        color: tema.cardColor,
-        borderRadius: BorderRadius.circular(14),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(14),
-          onTap: c.buCihaz ? null : () => connect(context, c.id),
-          child: Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                  color: c.cevrimici && !c.buCihaz
-                      ? birincil.withOpacity(0.35)
-                      : tema.dividerColor.withOpacity(0.4)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: (c.cevrimici ? birincil : ipucu)
-                            .withOpacity(0.12),
-                        borderRadius: BorderRadius.circular(10),
+      width: w,
+      child: Container(
+        padding: const EdgeInsets.all(UzakBosluk.s16),
+        decoration: BoxDecoration(
+          color: r.surface,
+          borderRadius: BorderRadius.circular(UzakKose.lg),
+          border: Border.all(color: r.border),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(children: [
+              const UzakIskelet(genislik: 40, yukseklik: 40),
+              const SizedBox(width: UzakBosluk.s12),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: const [
+                  UzakIskelet(genislik: 110, yukseklik: 14),
+                  SizedBox(height: UzakBosluk.s8),
+                  UzakIskelet(genislik: 70, yukseklik: 10),
+                ],
+              ),
+            ]),
+            const SizedBox(height: UzakBosluk.s12),
+            const UzakIskelet(yukseklik: 36),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _durumSatiri(UzakRenk r, _Cihaz c) {
+    if (c.buCihaz || c.cevrimici) {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          UzakNokta(r.online),
+          const SizedBox(width: 6),
+          Text('Çevrimiçi', style: UzakYazi.small(r)),
+        ],
+      );
+    }
+    return Text(uzakGoreli(c.sonGorulme),
+        maxLines: 1, overflow: TextOverflow.ellipsis, style: UzakYazi.small(r));
+  }
+
+  Widget _kartMenusu(UzakRenk r, _Cihaz c) {
+    return SizedBox(
+      width: 28,
+      height: 28,
+      child: PopupMenuButton<String>(
+        tooltip: 'Diğer işlemler',
+        padding: EdgeInsets.zero,
+        iconSize: 20,
+        icon: Icon(Icons.more_horiz_rounded, size: 20, color: r.textMuted),
+        color: r.surfaceRaised,
+        surfaceTintColor: Colors.transparent,
+        elevation: 8,
+        shape: UzakMenu.sekil(r),
+        itemBuilder: (_) => [
+          PopupMenuItem<String>(
+            value: 'ad',
+            child: Row(children: [
+              Icon(Icons.edit_outlined, size: 18, color: r.textMuted),
+              const SizedBox(width: UzakBosluk.s12),
+              Text('Adını değiştir', style: UzakYazi.body(r)),
+            ]),
+          ),
+          PopupMenuItem<String>(
+            value: 'id',
+            child: Row(children: [
+              Icon(Icons.copy_rounded, size: 18, color: r.textMuted),
+              const SizedBox(width: UzakBosluk.s12),
+              Text('ID\'yi kopyala', style: UzakYazi.body(r)),
+            ]),
+          ),
+        ],
+        onSelected: (v) {
+          if (v == 'ad') {
+            _adDegistir(c);
+          } else {
+            Clipboard.setData(ClipboardData(text: c.id));
+            showToast('ID kopyalandı');
+          }
+        },
+      ),
+    );
+  }
+
+  Widget _kart(BuildContext context, UzakRenk r, _Cihaz c, double w,
+      {UzakHesap? diger}) {
+    final ad = c.ad.isEmpty ? formatID(c.id) : c.ad;
+    final tiklanir = !c.buCihaz;
+    final cevrimdisi = !c.cevrimici && !c.buCihaz;
+    void baglan() =>
+        diger == null ? connect(context, c.id) : _digerOnay(diger, c);
+    Widget kart = UzakHover(
+      builder: (context, hover) => Container(
+        decoration: BoxDecoration(
+          color: r.surface,
+          borderRadius: BorderRadius.circular(UzakKose.lg),
+          border: Border.all(
+              color: hover && tiklanir ? r.borderStrong : r.border),
+          boxShadow: UzakGolge.kart(r),
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(UzakKose.lg),
+            hoverColor: Colors.transparent,
+            focusColor: r.focus.withOpacity(0.12),
+            onTap: tiklanir ? baglan : null,
+            child: Padding(
+              padding: const EdgeInsets.all(UzakBosluk.s16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: r.surfaceSunk,
+                          borderRadius: BorderRadius.circular(UzakKose.sm),
+                        ),
+                        child: Icon(uzakCihazIkonu(c.os),
+                            color: r.text, size: 22),
                       ),
-                      child: Icon(uzakCihazIkonu(c.os),
-                          color: c.cevrimici ? birincil : ipucu, size: 22),
-                    ),
-                    const Spacer(),
-                    SizedBox(
-                      width: 28,
-                      height: 28,
-                      child: IconButton(
-                        padding: EdgeInsets.zero,
-                        tooltip: 'Adını değiştir',
-                        icon: Icon(Icons.edit_outlined, size: 16, color: ipucu),
-                        onPressed: () => _adDegistir(c),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Container(
-                      width: 10,
-                      height: 10,
-                      decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: c.cevrimici
-                              ? const Color(0xFF22A559)
-                              : Colors.grey.withOpacity(0.6)),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Text(ad,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                        fontSize: 16, fontWeight: FontWeight.w600)),
-                const SizedBox(height: 2),
-                Text(formatID(c.id),
-                    style: TextStyle(fontSize: 12, color: ipucu)),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Text(durum,
-                        style: TextStyle(fontSize: 12, color: durumRenk)),
-                    const Spacer(),
-                    if (!c.buCihaz)
-                      SizedBox(
-                        height: 30,
-                        child: ElevatedButton(
-                          style: ElevatedButton.styleFrom(
-                            elevation: 0,
-                            padding: const EdgeInsets.symmetric(horizontal: 14),
-                            shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(8)),
-                          ),
-                          onPressed: () => connect(context, c.id),
-                          child: const Text('Bağlan'),
+                      const SizedBox(width: UzakBosluk.s12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(ad,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: UzakYazi.h2(r)),
+                            _durumSatiri(r, c),
+                          ],
                         ),
                       ),
-                  ],
-                ),
-              ],
+                      if (diger == null) _kartMenusu(r, c),
+                    ],
+                  ),
+                  const SizedBox(height: UzakBosluk.s12),
+                  SizedBox(
+                    height: 36,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(formatID(c.id),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: UzakYazi.id(r)),
+                        ),
+                        if (c.buCihaz)
+                          const UzakRozet('Bu cihaz')
+                        else if (c.cevrimici)
+                          UzakDugme('Bağlan',
+                              kucuk: true,
+                              tur: hover
+                                  ? UzakDugmeTur.birincil
+                                  : UzakDugmeTur.ikincil,
+                              onPressed: baglan),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
+          ),
+        ),
+      ),
+    );
+    if (cevrimdisi) {
+      kart = Tooltip(
+          message: 'Yine de dene',
+          waitDuration: const Duration(milliseconds: 600),
+          child: Opacity(opacity: 0.7, child: kart));
+    }
+    return SizedBox(width: w, child: kart);
+  }
+
+  Widget _cip(UzakRenk r,
+      {required Widget onek,
+      required String etiket,
+      bool aktif = false,
+      VoidCallback? onTap}) {
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(UzakKose.sm),
+        onTap: onTap,
+        child: Container(
+          height: 36,
+          padding: const EdgeInsets.only(left: 6, right: UzakBosluk.s12),
+          decoration: BoxDecoration(
+            color: aktif ? r.accentSoft : r.surface,
+            borderRadius: BorderRadius.circular(UzakKose.sm),
+            border: Border.all(
+                color: aktif ? r.accent.withOpacity(0.4) : r.border),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              onek,
+              const SizedBox(width: UzakBosluk.s8),
+              Text(etiket,
+                  style: UzakYazi.small(r, renk: r.text).copyWith(
+                      fontWeight: aktif ? FontWeight.w700 : FontWeight.w500)),
+              if (aktif) ...[
+                const SizedBox(width: 6),
+                Icon(Icons.check_rounded, size: 16, color: r.accent),
+              ],
+            ],
           ),
         ),
       ),
     );
   }
 
+  Widget _hesapSeridi(UzakRenk r) {
+    final etkin = gFFI.userModel.userName.value;
+    final hesaplar = UzakHesaplar.liste();
+    if (etkin.isNotEmpty &&
+        !hesaplar.any((h) => h.ad.toLowerCase() == etkin.toLowerCase())) {
+      hesaplar.insert(0, UzakHesap(etkin, '', ''));
+    }
+    return Wrap(
+      spacing: UzakBosluk.s8,
+      runSpacing: UzakBosluk.s8,
+      children: [
+        for (final h in hesaplar)
+          () {
+            final aktif = h.ad.toLowerCase() == etkin.toLowerCase();
+            return _cip(r,
+                onek: UzakAvatar(h.ad, boyut: 24),
+                etiket: h.ad,
+                aktif: aktif,
+                onTap: aktif ? null : () => UzakHesaplar.gecVeBildir(h));
+          }(),
+        _cip(r,
+            onek: SizedBox(
+                width: 24,
+                height: 24,
+                child: Icon(Icons.add_rounded, size: 18, color: r.textMuted)),
+            etiket: 'Hesap ekle',
+            onTap: () => UzakHesaplar.hesapEkle(context)),
+      ],
+    );
+  }
+
+  void _digerleriGoster(_DigerHesap d) {
+    setState(() => _acik.add(d.hesap.ad.toLowerCase()));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final c = _digerAnahtar.currentContext;
+      if (c != null) {
+        Scrollable.ensureVisible(c, duration: UzakSure.yavas, curve: UzakSure.egri);
+      }
+    });
+  }
+
+  List<_DigerHesap> _digerListesi() {
+    final l = _diger.values.toList();
+    l.sort((a, b) =>
+        a.hesap.ad.toLowerCase().compareTo(b.hesap.ad.toLowerCase()));
+    return l;
+  }
+
+  /// Boş durum: aynı üçlü büyük.
+  Widget _bos(UzakRenk r, List<_DigerHesap> digerler) {
+    return Container(
+      padding: const EdgeInsets.all(UzakBosluk.s24),
+      margin: const EdgeInsets.only(bottom: _aralik),
+      decoration: BoxDecoration(
+        color: r.surface,
+        borderRadius: BorderRadius.circular(UzakKose.lg),
+        border: Border.all(color: r.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Bu hesapta başka cihaz yok', style: UzakYazi.h2(r)),
+          const SizedBox(height: UzakBosluk.s4),
+          Text(
+              'Diğer bilgisayarında Uzak\'a aynı hesapla giriş yap; burada görünür ve tek tıkla bağlanırsın.',
+              style: UzakYazi.body(r, renk: r.textMuted)),
+          const SizedBox(height: UzakBosluk.s16),
+          Wrap(
+            spacing: UzakBosluk.s8,
+            runSpacing: UzakBosluk.s8,
+            children: [
+              for (final d in digerler)
+                UzakDugme('${d.hesap.ad} hesabına bak',
+                    ikon: Icons.swap_horiz_rounded,
+                    onPressed: () => _digerleriGoster(d)),
+              UzakDugme('Hesap ekle',
+                  ikon: Icons.person_add_alt_1_outlined,
+                  onPressed: () => UzakHesaplar.hesapEkle(context)),
+              UzakDugme('ID ile bağlan',
+                  ikon: Icons.tag_rounded, onPressed: widget.idOdakla),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Liste sonunda "Aradığın cihaz burada değil mi?" satırı.
+  Widget _yardim(UzakRenk r, List<_DigerHesap> digerler) {
+    return Padding(
+      padding: const EdgeInsets.only(top: UzakBosluk.s16),
+      child: Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: UzakBosluk.s4,
+        runSpacing: UzakBosluk.s4,
+        children: [
+          Text('Aradığın cihaz burada değil mi?', style: UzakYazi.small(r)),
+          for (final d in digerler)
+            UzakDugme('${d.hesap.ad} hesabına bak',
+                kucuk: true,
+                tur: UzakDugmeTur.metin,
+                onPressed: () => _digerleriGoster(d)),
+          UzakDugme('Hesap ekle',
+              kucuk: true,
+              tur: UzakDugmeTur.metin,
+              onPressed: () => UzakHesaplar.hesapEkle(context)),
+          UzakDugme('ID ile bağlan',
+              kucuk: true,
+              tur: UzakDugmeTur.metin,
+              onPressed: widget.idOdakla),
+        ],
+      ),
+    );
+  }
+
+  Widget _hataKarti(UzakRenk r) {
+    return Container(
+      padding: const EdgeInsets.all(UzakBosluk.s20),
+      decoration: BoxDecoration(
+        color: r.surface,
+        borderRadius: BorderRadius.circular(UzakKose.lg),
+        border: Border.all(color: r.border),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.error_outline_rounded, color: r.danger, size: 22),
+          const SizedBox(width: UzakBosluk.s12),
+          Expanded(
+              child: Text('$_hata. İnternet bağlantını kontrol edip tekrar dene.',
+                  style: UzakYazi.body(r))),
+          const SizedBox(width: UzakBosluk.s12),
+          UzakDugme('Tekrar dene', onPressed: () {
+            setState(() => _yuklendi = false);
+            _yenile();
+          }),
+        ],
+      ),
+    );
+  }
+
+  Widget _digerBolum(UzakRenk r, _DigerHesap d) {
+    final anahtar = d.hesap.ad.toLowerCase();
+    final suzulen = d.cihazlar.where(_eslesir).toList();
+    final acik = _acik.contains(anahtar) ||
+        (_ara.isNotEmpty && suzulen.isNotEmpty && d.cihazlar.isNotEmpty);
+    final on = d.cihazlar.where((c) => c.cevrimici).length;
+    late final String baslik;
+    switch (d.durum) {
+      case _DigerDurum.tamam:
+        baslik = d.cihazlar.isEmpty
+            ? '${d.hesap.ad} hesabında cihaz yok'
+            : '${d.hesap.ad} hesabında ${d.cihazlar.length} cihaz ($on çevrimiçi)';
+        break;
+      case _DigerDurum.suresiDolmus:
+        baslik = '${d.hesap.ad} hesabı · Oturum süresi dolmuş';
+        break;
+      case _DigerDurum.hata:
+        baslik = '${d.hesap.ad} hesabına ulaşılamadı';
+        break;
+    }
+    final acilir = d.durum == _DigerDurum.tamam && d.cihazlar.isNotEmpty;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(UzakKose.md),
+            onTap: acilir
+                ? () => setState(() {
+                      if (!_acik.remove(anahtar)) _acik.add(anahtar);
+                    })
+                : null,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                  vertical: UzakBosluk.s8, horizontal: UzakBosluk.s4),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 20,
+                    child: acilir
+                        ? Icon(
+                            acik
+                                ? Icons.expand_more_rounded
+                                : Icons.chevron_right_rounded,
+                            size: 20,
+                            color: r.textMuted)
+                        : null,
+                  ),
+                  const SizedBox(width: UzakBosluk.s8),
+                  UzakAvatar(d.hesap.ad, boyut: 24),
+                  const SizedBox(width: UzakBosluk.s12),
+                  Expanded(
+                      child: Text(baslik,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: UzakYazi.small(r, renk: r.text))),
+                  if (d.durum == _DigerDurum.suresiDolmus)
+                    UzakDugme('Yeniden giriş',
+                        kucuk: true,
+                        onPressed: () => UzakHesaplar.hesapEkle(context)),
+                ],
+              ),
+            ),
+          ),
+        ),
+        if (acik && suzulen.isNotEmpty) ...[
+          const SizedBox(height: UzakBosluk.s8),
+          _izgara((w) => [
+                for (final c in suzulen)
+                  _kart(context, r, c, w, diger: d.hesap),
+              ]),
+        ],
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final ipucu = Theme.of(context).hintColor;
-    final cevrimici = _liste.where((c) => c.cevrimici && !c.buCihaz).length;
+    final r = UzakRenk.of(context);
+    final digerler = _digerListesi();
+    final sayi = _liste.where((c) => c.cevrimici && !c.buCihaz).length;
+    final baskasi = _liste.where((c) => !c.buCihaz).toList();
+    final suzulen = _liste.where(_eslesir).toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(
           children: [
-            const Text('Cihazlarım',
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-            const SizedBox(width: 10),
-            if (_yuklendi && _liste.isNotEmpty)
-              Text('$cevrimici çevrimiçi',
-                  style: TextStyle(fontSize: 13, color: ipucu)),
+            Text('Cihazlarım', style: UzakYazi.h1(r)),
+            const SizedBox(width: UzakBosluk.s12),
+            if (_yuklendi && baskasi.isNotEmpty)
+              Text('$sayi çevrimiçi', style: UzakYazi.small(r)),
             const Spacer(),
-            IconButton(
-              tooltip: 'Yenile',
-              icon: const Icon(Icons.refresh, size: 20),
-              onPressed: _yenile,
-            ),
+            UzakIkonDugme(Icons.refresh_rounded, 'Yenile', onPressed: _yenile),
           ],
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: UzakBosluk.s12),
+        _hesapSeridi(r),
+        const SizedBox(height: UzakBosluk.s20),
         if (!_yuklendi)
-          const Padding(
-            padding: EdgeInsets.all(24),
-            child: Center(
-                child: SizedBox(
-                    width: 22,
-                    height: 22,
-                    child: CircularProgressIndicator(strokeWidth: 2))),
-          )
+          _izgara((w) => [for (var i = 0; i < 3; i++) _iskeletKart(r, w)])
         else if (_hata.isNotEmpty && _liste.isEmpty)
-          Text(_hata, style: TextStyle(color: ipucu)).marginAll(8)
-        else if (_liste.where((c) => !c.buCihaz).isEmpty)
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                  color: Theme.of(context).dividerColor.withOpacity(0.4)),
+          _hataKarti(r)
+        else ...[
+          if (baskasi.isEmpty) _bos(r, digerler),
+          if (suzulen.isNotEmpty)
+            _izgara((w) => [for (final c in suzulen) _kart(context, r, c, w)])
+          else if (_ara.isNotEmpty)
+            Text('"${widget.arama?.value.trim()}" ile eşleşen cihaz yok.',
+                style: UzakYazi.small(r)),
+          if (baskasi.isNotEmpty) _yardim(r, digerler),
+        ],
+        if (_yuklendi && digerler.isNotEmpty)
+          Padding(
+            key: _digerAnahtar,
+            padding: const EdgeInsets.only(top: UzakBosluk.s24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final d in digerler) ...[
+                  _digerBolum(r, d),
+                  const SizedBox(height: UzakBosluk.s8),
+                ],
+              ],
             ),
-            child: Text(
-                'Bu hesapta başka cihaz yok. Diğer bilgisayarınızda Uzak\'a aynı hesapla giriş yapın; burada görünür ve tek tıkla bağlanırsınız.',
-                style: TextStyle(color: ipucu, fontSize: 13)),
-          ),
-        if (_liste.isNotEmpty)
-          Wrap(
-            spacing: 14,
-            runSpacing: 14,
-            children: _liste.map((c) => _kart(context, c)).toList(),
           ),
       ],
     );
