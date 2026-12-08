@@ -38,11 +38,11 @@ def kur(bundle, cikis):
     kimlik = {"sertifika": s["id"]}
     json.dump(kimlik, open(f"{cikis}/kimlik.json", "w"))
     sert = x509.load_der_x509_certificate(base64.b64decode(s["attributes"]["certificateContent"]))
-    open(f"{cikis}/anahtar.pem", "wb").write(anahtar.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.TraditionalOpenSSL, serialization.NoEncryption()))
-    open(f"{cikis}/sert.pem", "wb").write(sert.public_bytes(serialization.Encoding.PEM))
-    subprocess.run(["openssl", "pkcs12", "-export", "-legacy", "-inkey", f"{cikis}/anahtar.pem", "-in", f"{cikis}/sert.pem",
-                    "-out", f"{cikis}/dagitim.p12", "-passout", "pass:uzak"], check=True)
-    os.remove(f"{cikis}/anahtar.pem")
+    from cryptography.hazmat.primitives.serialization import pkcs12
+    # macOS security import yalnız eski (3DES/SHA1) p12'yi kabul ediyor; macOS openssl'i LibreSSL, -legacy yok.
+    sifre = (serialization.PrivateFormat.PKCS12.encryption_builder().kdf_rounds(50000)
+             .key_cert_algorithm(pkcs12.PBES.PBESv1SHA1And3KeyTripleDESCBC).hmac_hash(hashes.SHA1()).build(b"uzak"))
+    open(f"{cikis}/dagitim.p12", "wb").write(pkcs12.serialize_key_and_certificates(b"Uzak CI", anahtar, sert, None, sifre))
     b = istek("GET", f"/v1/bundleIds?filter[identifier]={bundle}")["data"]
     b = [x for x in b if x["attributes"]["identifier"] == bundle]
     if not b:
