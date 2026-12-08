@@ -107,7 +107,7 @@ jobs:
         run: |
           # Sertifika üretmek Admin yetkili anahtar ister (normal anahtar 403 veriyor).
           [ -n "$ADMIN_P8" ] || { echo "::error::APPLE_ADMIN_KEY_P8_BASE64 yok (apple-imza\ios-anahtar-yukle.ps1)"; exit 1; }
-          echo "$ADMIN_P8" | base64 -d > $RUNNER_TEMP/admin.p8
+          python3 -c "import base64,os,re;open(os.environ['RUNNER_TEMP']+'/admin.p8','wb').write(base64.b64decode(re.sub(r'[^A-Za-z0-9+/=]','',os.environ['ADMIN_P8'])))"
           echo "ADMIN_ANAHTAR=$RUNNER_TEMP/admin.p8" >> $GITHUB_ENV
           python3 -m pip install --quiet --break-system-packages pyjwt cryptography
           ASC_KEY_PATH="$RUNNER_TEMP/admin.p8" python3 .github/scripts/asc_imza.py kur net.vargun.uzak $RUNNER_TEMP/imza
