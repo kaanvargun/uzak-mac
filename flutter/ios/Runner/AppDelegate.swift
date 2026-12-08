@@ -10,7 +10,7 @@ import AVFoundation
   ) -> Bool {
     do {
       // Mix remote audio with other apps while still respecting silent mode.
-      try AVAudioSession.sharedInstance().setCategory(.ambient)
+      try AVAudioSession.sharedInstance().setCategory(.playback, options: [.mixWithOthers])
     } catch {
       NSLog("Failed to configure audio mixing: %@", error.localizedDescription)
     }

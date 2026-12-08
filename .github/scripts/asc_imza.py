@@ -32,6 +32,8 @@ def kur(bundle, cikis, tur="IOS_APP_STORE"):
     os.makedirs(cikis, exist_ok=True)
     adhoc = tur == "IOS_APP_ADHOC"
     kalintilari_sil()
+    if adhoc:
+        kalintilari_sil("Uzak AdHoc ")
     anahtar = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     csr = x509.CertificateSigningRequestBuilder().subject_name(
         x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Uzak CI")])).sign(anahtar, hashes.SHA256())
@@ -74,10 +76,10 @@ def dene(m, yol):
         return False
 
 
-def kalintilari_sil():
-    # Önceki çalıştırmalarda silinemeyen "Uzak CI" profilleri ve sertifikaları.
+def kalintilari_sil(onek="Uzak CI "):
+    # Önceki "Uzak CI" kalıntıları; Ad Hoc'ta eski "Uzak AdHoc" imzası (sertifika sınırı 3, yenisi yerine geçer).
     for p in istek("GET", "/v1/profiles?limit=200")["data"]:
-        if p["attributes"]["name"].startswith("Uzak CI "):
+        if p["attributes"]["name"].startswith(onek):
             sertler = istek("GET", f"/v1/profiles/{p['id']}/certificates")["data"]
             dene("DELETE", f"/v1/profiles/{p['id']}")
             for s in sertler:
