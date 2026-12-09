@@ -1,0 +1,127 @@
+# MüzikLab iOS (Capacitor) -> Ad Hoc ipa ya da TestFlight. Bu dosya kaanvargun/uzak-mac'te çalışır (yeni muziklab-ios
+# deposu GitHub'dan Mac makinesi alamadı); kaynak kaanvargun/muziklab-ios'tan çekilir. gonder.ps1 push + workflow run yapar.
+# Depoda kaynak kod yok: derlenmiş web paketi (dist-android), ios/ Xcode projesi, package.json + kilit dosyası.
+# Secrets (secret-yukle.ps1): ASC_KEY_P8_BASE64 (Admin App Store Connect API anahtarı), ASC_KEY_ID, ASC_ISSUER,
+# ORTAK_P12_BASE64 + ORTAK_P12_PAROLA + ORTAK_SERT_ID: tüm uygulamaların TEK ortak dağıtım sertifikası (sınır 3; yeni sertifika üretilmez).
+# Uzak'taki uzak-ios.yml'den uyarlandı; profil adları "MuzikLab CI/AdHoc".
+name: muziklab-ios
+
+on:
+  workflow_dispatch:
+    inputs:
+      adhoc:
+        description: "Ad Hoc (kayıtlı cihazlara doğrudan kurulum, TestFlight yok)"
+        type: boolean
+        default: true
+
+env:
+  TAKIM: "ZTMLKJPNDS"
+  BUNDLE: "net.vargun.muziklab"
+  ADHOC: ${{ inputs.adhoc }}
+
+jobs:
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          repository: kaanvargun/muziklab-ios
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Capacitor
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npx cap sync ios
+
+      - name: API anahtarı
+        env:
+          P8: ${{ secrets.ASC_KEY_P8_BASE64 }}
+          KID: ${{ secrets.ASC_KEY_ID }}
+          ISS: ${{ secrets.ASC_ISSUER }}
+        run: |
+          [ -n "$P8" ] || { echo "::error::ASC_KEY_P8_BASE64 yok (ios-ci\secret-yukle.ps1)"; exit 1; }
+          # Windows'tan gelen değerlerde CRLF olabilir: yalnız izinli karakterler kalsın
+          python3 -c "import base64,os,re;open(os.environ['RUNNER_TEMP']+'/asc.p8','wb').write(base64.b64decode(re.sub(r'[^A-Za-z0-9+/=]','',os.environ['P8'])))"
+          echo "ANAHTAR=$RUNNER_TEMP/asc.p8" >> $GITHUB_ENV
+          echo "KID=$(echo "$KID" | tr -cd 'A-Za-z0-9-')" >> $GITHUB_ENV
+          echo "ISS=$(echo "$ISS" | tr -cd 'A-Za-z0-9-')" >> $GITHUB_ENV
+          python3 -m pip install --quiet --break-system-packages pyjwt cryptography
+
+      - name: Ortak sertifika + profil (API)
+        env:
+          P12: ${{ secrets.ORTAK_P12_BASE64 }}
+          P12_PAROLA: ${{ secrets.ORTAK_P12_PAROLA }}
+          ORTAK_SERT_ID: ${{ secrets.ORTAK_SERT_ID }}
+        run: |
+          [ -n "$P12" ] || { echo "::error::ORTAK_P12_BASE64 yok (ios-ci\secret-yukle.ps1)"; exit 1; }
+          TUR=$([ "$ADHOC" = "true" ] && echo IOS_APP_ADHOC || echo IOS_APP_STORE)
+          ASC_KEY_PATH="$ANAHTAR" ASC_KEY_ID="$KID" ASC_ISSUER="$ISS" python3 .github/scripts/asc_imza.py kur $BUNDLE $RUNNER_TEMP/imza $TUR MuzikLab
+          python3 -c "import base64,os,re;open(os.environ['RUNNER_TEMP']+'/ortak.p12','wb').write(base64.b64decode(re.sub(r'[^A-Za-z0-9+/=]','',os.environ['P12'])))"
+          PAROLA=$(printf %s "$P12_PAROLA" | tr -cd 'A-Za-z0-9_-')
+          KC=$RUNNER_TEMP/ml.keychain-db
+          security create-keychain -p muziklab $KC
+          security set-keychain-settings -lut 3600 $KC
+          security unlock-keychain -p muziklab $KC
+          security import $RUNNER_TEMP/ortak.p12 -k $KC -P "$PAROLA" -T /usr/bin/codesign -T /usr/bin/security
+          rm -f $RUNNER_TEMP/ortak.p12
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k muziklab $KC
+          security list-keychains -d user -s $KC $(security list-keychains -d user | tr -d '"')
+          UUID=$(python3 -c "import json;print(json.load(open('$RUNNER_TEMP/imza/kimlik.json'))['profil_uuid'])")
+          mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
+          cp $RUNNER_TEMP/imza/profil.mobileprovision ~/Library/MobileDevice/Provisioning\ Profiles/$UUID.mobileprovision
+
+      - name: Arşiv (otomatik imza; Uzak'ta çalışan yol)
+        run: |
+          PROFIL=$(python3 -c "import json;print(json.load(open('$RUNNER_TEMP/imza/kimlik.json'))['profil_ad'])")
+          echo "PROFIL=$PROFIL" >> $GITHUB_ENV
+          set -o pipefail
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
+            -archivePath $RUNNER_TEMP/MuzikLab.xcarchive -destination generic/platform=iOS archive \
+            -allowProvisioningUpdates -authenticationKeyPath "$ANAHTAR" \
+            -authenticationKeyID $KID -authenticationKeyIssuerID $ISS \
+            CODE_SIGN_STYLE=Automatic DEVELOPMENT_TEAM=$TAKIM \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} | tail -80
+          test -d $RUNNER_TEMP/MuzikLab.xcarchive
+
+      - name: ipa
+        run: |
+          YOL=$([ "$ADHOC" = "true" ] && echo release-testing || echo app-store-connect)
+          cat > $RUNNER_TEMP/ihrac.plist <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>$YOL</string>
+            <key>destination</key><string>export</string>
+            <key>teamID</key><string>$TAKIM</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>signingCertificate</key><string>Apple Distribution</string>
+            <key>provisioningProfiles</key><dict><key>$BUNDLE</key><string>$PROFIL</string></dict>
+            <key>uploadSymbols</key><false/>
+          </dict></plist>
+          EOF
+          xcodebuild -exportArchive -archivePath $RUNNER_TEMP/MuzikLab.xcarchive -exportPath $RUNNER_TEMP/ihrac \
+            -exportOptionsPlist $RUNNER_TEMP/ihrac.plist | tail -40
+          cp $RUNNER_TEMP/ihrac/*.ipa MuzikLab.ipa
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: muziklab-ios
+          path: MuzikLab.ipa
+
+      - name: TestFlight'a yükle
+        if: ${{ env.ADHOC != 'true' }}
+        run: |
+          mkdir -p ~/.appstoreconnect/private_keys
+          cp "$ANAHTAR" ~/.appstoreconnect/private_keys/AuthKey_$KID.p8
+          xcrun altool --upload-app -t ios -f MuzikLab.ipa --apiKey $KID --apiIssuer $ISS
+
+      - name: Geçici imzayı sil
+        if: always()
+        run: |
+          [ -f "$ANAHTAR" ] && ASC_KEY_PATH="$ANAHTAR" ASC_KEY_ID="$KID" ASC_ISSUER="$ISS" python3 .github/scripts/asc_imza.py sil $RUNNER_TEMP/imza || true
+          rm -f $RUNNER_TEMP/asc.p8 ~/.appstoreconnect/private_keys/AuthKey_*.p8
+          security delete-keychain $RUNNER_TEMP/ml.keychain-db 2>/dev/null || true
