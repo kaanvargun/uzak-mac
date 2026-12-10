@@ -13,7 +13,8 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-pub const SUNUCU: &str = "185.118.141.167";
+// Alan adı (DNS-only A kaydı, VPS 2.24.152.113). Host bir kez çözer, istemciye IP gönderir.
+pub const SUNUCU: &str = "id.vargun.net";
 pub const KONTROL_PORT: u16 = 30999;
 const SIR: &[u8] = b"b879a5b202786257cf62c99c86cf8d11798bec1f3351079f";
 const UDP_OFS: [u8; 3] = [9, 10, 11];
@@ -86,8 +87,12 @@ impl HostOturumu {
 /// VDS'te oturum açar ve trafiği 127.0.0.1'deki Apollo'ya (taban `apollo_taban`) iletir.
 /// Oturum VDS kapatana (talep/boşta zaman aşımı) ya da `kapat` çağrılana kadar arka planda sürer.
 pub fn host_baslat(sunucu: &str, apollo_taban: u16) -> Sonuc<HostOturumu> {
+    // Alan adı bir kez çözülür; oturum ve istemciye giden adres IP olur (rtsp://IP:port, eski istemcilerle uyumlu).
+    let kontrol = adres(sunucu, KONTROL_PORT)?;
+    let ip = kontrol.ip().to_string();
+    let sunucu: &str = &ip;
     // Kısa zaman aşımları: host bu cevabı istemcinin ilk oyun isteğine yetiştirmeli.
-    let mut k = TcpStream::connect_timeout(&adres(sunucu, KONTROL_PORT)?, Duration::from_secs(3))?;
+    let mut k = TcpStream::connect_timeout(&kontrol, Duration::from_secs(3))?;
     k.set_nodelay(true).ok();
     k.set_read_timeout(Some(Duration::from_secs(5)))?;
     let ts = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);

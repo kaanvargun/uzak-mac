@@ -10,7 +10,7 @@ use hbb_common::{
     },
 };
 
-const ANA: &str = "185.118.141.167:21116";
+const ANA: &str = "id.vargun.net:21116";
 const YEDEK: &str = "yedek.vargun.net";
 const API: &str = "https://api.vargun.net";
 const ESIK: u32 = 3;

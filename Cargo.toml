@@ -237,7 +237,7 @@ android-wakelock = { git = "https://github.com/rustdesk-org/android-wakelock" }
 
 [workspace]
 members = ["libs/scrap", "libs/hbb_common", "libs/base", "libs/enigo", "libs/clipboard", "libs/virtual_display", "libs/virtual_display/dylib", "libs/portable", "libs/remote_printer", "libs/oyun", "libs/oyun_tunel", "libs/uzak_bilet"]
-exclude = ["vdi/host"]
+exclude = ["vdi/host", "libs/webrtc-util"]
 
 # Patch libxdo-sys to use a stub implementation that doesn't require libxdo
 # This allows building and running on systems without libxdo installed (e.g., Wayland-only)
@@ -274,8 +274,16 @@ tungstenite = { git = "https://github.com/rustdesk-org/tungstenite-rs", rev = "e
 # webrtc: SettingEngine cannot reach the ICE agent's max_binding_requests, which decides how
 # long the answerer keeps checking a pair that has not answered yet.
 webrtc = { git = "https://github.com/rustdesk-org/webrtc", rev = "49c89bd8d30e6e62e4c1a96cee38fdc11f79ef63" }
-webrtc-util = { git = "https://github.com/rustdesk-org/webrtc", rev = "49c89bd8d30e6e62e4c1a96cee38fdc11f79ef63" }
+# Uzak: libs/webrtc-util is that rev's `util` plus one change (src/conn/conn_udp.rs): on Windows a
+# UDP receive skips the ICMP notices (10054/10052) that otherwise end webrtc-ice's read loop and
+# leave the session's socket deaf. See context/webrtc-sctp.md.
+webrtc-util = { path = "libs/webrtc-util" }
 webrtc-sctp = { git = "https://github.com/rustdesk-org/webrtc", rev = "49c89bd8d30e6e62e4c1a96cee38fdc11f79ef63" }
+
+# The fork's own crates (webrtc, webrtc-ice, ...) take `util` by path inside the git source, which
+# the crates-io patch above does not reach.
+[patch."https://github.com/rustdesk-org/webrtc"]
+webrtc-util = { path = "libs/webrtc-util" }
 
 [package.metadata.winres]
 LegalCopyright = "Copyright © 2026 Purslane Tech Pte. Ltd. All rights reserved."

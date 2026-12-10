@@ -582,8 +582,44 @@ pub fn set_last_changed_resolution(display_name: &str, original: (i32, i32), cha
                 display_name.to_owned(),
                 ChangedResolution { original, changed },
             );
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            uzak_cozunurluk_kaydet(&lock);
         }
     }
+}
+
+// Uzak: özgün çözünürlükler diske de yazılır. Oturum çökme ya da güncellemeyle (süreç ölür)
+// biterse restore_resolutions çağrılmaz; sunucu yeniden açılınca kayıttan geri yüklenir.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn uzak_cozunurluk_dosyasi() -> std::path::PathBuf {
+    hbb_common::config::Config::path("uzak_cozunurluk.json")
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn uzak_cozunurluk_kaydet(lock: &HashMap<String, ChangedResolution>) {
+    let m: HashMap<&String, (i32, i32)> = lock.iter().map(|(k, v)| (k, v.original)).collect();
+    match serde_json::to_string(&m) {
+        Ok(j) => {
+            if let Err(e) = std::fs::write(uzak_cozunurluk_dosyasi(), j) {
+                log::error!("uzak: özgün çözünürlük kaydedilemedi: {}", e);
+            }
+        }
+        Err(e) => log::error!("uzak: özgün çözünürlük kaydedilemedi: {}", e),
+    }
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub fn uzak_kayitli_cozunurlukleri_geri_yukle() {
+    let yol = uzak_cozunurluk_dosyasi();
+    let Ok(j) = std::fs::read_to_string(&yol) else { return };
+    let m: HashMap<String, (i32, i32)> = serde_json::from_str(&j).unwrap_or_default();
+    for (name, (w, h)) in m {
+        log::info!("uzak: yarım kalan oturumdan çözünürlük geri yükleniyor: '{}' ({}, {})", name, w, h);
+        if let Err(e) = crate::platform::change_resolution(&name, w as _, h as _) {
+            log::error!("uzak: çözünürlük geri yüklenemedi '{}': {}", name, e);
+        }
+    }
+    let _ = std::fs::remove_file(&yol);
 }
 
 #[inline]
@@ -604,6 +640,7 @@ pub fn restore_resolutions() {
     }
     // Can be cleared because restore resolutions is called when there is no client connected.
     CHANGED_RESOLUTIONS.write().unwrap().clear();
+    let _ = std::fs::remove_file(uzak_cozunurluk_dosyasi());
 }
 
 #[inline]
@@ -627,6 +664,8 @@ pub fn is_privacy_mode_mag_supported() -> bool {
 }
 
 pub fn new() -> GenericService {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    uzak_kayitli_cozunurlukleri_geri_yukle();
     let svc = EmptyExtraFieldService::new(NAME.to_owned(), true);
     GenericService::run(&svc.clone(), run);
     svc.sp

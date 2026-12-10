@@ -113,8 +113,9 @@ const CHARS: &[char] = &[
     'm', 'n', 'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z',
 ];
 
-// Uzak: kendi ID/relay sunucumuz (VDS, /opt/uzak-sunucu, systemd uzak-hbbs/uzak-hbbr, -k _).
-pub const RENDEZVOUS_SERVERS: &[&str] = &["185.118.141.167"];
+// Uzak: kendi ID/relay sunucumuz (VPS 2.24.152.113, /srv/uzak/sunucu, systemd uzak-hbbs/uzak-hbbr, -k _).
+// Alan adı DNS-only A kaydı: sunucu taşınınca yalnız DNS değişir, sürüm gerekmez.
+pub const RENDEZVOUS_SERVERS: &[&str] = &["id.vargun.net"];
 pub const RS_PUB_KEY: &str = "EIeelBgHp8lYnX4u7TnUX4v6j+I82Tkt92xPKNwwImM=";
 
 pub const RENDEZVOUS_PORT: i32 = 21116;
