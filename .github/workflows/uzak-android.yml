@@ -4,6 +4,9 @@
 name: uzak-android
 
 on:
+  # gh belirteci yokken de başlatılabilsin
+  push:
+    tags: ['uzak-android-*']
   workflow_dispatch:
 
 env:
