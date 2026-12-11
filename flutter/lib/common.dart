@@ -2333,6 +2333,10 @@ bool handleUriLink({List<String>? cmdArgs, Uri? uri, String? uriString}) {
       case '--request-approval':
         loginMethod = 'request-approval';
         break;
+      case '--uzak-izle':
+        loginMethod = 'uzak-izle:${args[i + 1]}';
+        i++;
+        break;
       case '--switch_uuid':
         switchUuid = args[i + 1];
         i++;
@@ -2417,6 +2421,8 @@ List<String>? urlLinkToCmdArgs(Uri uri) {
   if (uri.authority.isEmpty &&
       uri.path.split('').every((char) => char == '/')) {
     return [];
+  } else if (uri.authority == "izle") {
+    return uzakIzleLinki(uri);
   } else if (uri.authority == "connection" && uri.path.startsWith("/new/")) {
     // For compatibility
     command = '--connect';
@@ -2544,6 +2550,44 @@ List<String>? urlLinkToCmdArgs(Uri uri) {
   }
 
   return null;
+}
+
+/// Uzak: "Ekranımı paylaş" linki uygulamada açılır: uzak://izle/<cihaz ID>.<kod>
+/// (web: #izle=<ID>.<kod>). Hesapsız, yalnız görüntü + ses (server/uzak_izle.rs).
+List<String>? uzakIzleLinki(Uri uri) {
+  final m = RegExp(r'^/([A-Za-z0-9_-]{3,64})\.([A-Za-z0-9]{8,64})/?$')
+      .firstMatch(uri.path);
+  if (m == null) return null;
+  final id = m.group(1)!, kod = m.group(2)!;
+  if (isMobile) {
+    uzakIzleAc(id, kod);
+    return null;
+  }
+  return ['--connect', id, '--uzak-izle', kod];
+}
+
+bool uzakIzleOturumu(String loginMethod) => loginMethod.startsWith('uzak-izle:');
+
+bool _uzakIzleAciliyor = false;
+
+Future<void> uzakIzleAc(String id, String kod) async {
+  if (_uzakIzleAciliyor) return;
+  _uzakIzleAciliyor = true;
+  try {
+    // Soğuk başlatmada link, uygulama ağacı kurulmadan gelebilir.
+    for (var i = 0; i < 50 && Get.context == null; i++) {
+      await Future.delayed(const Duration(milliseconds: 100));
+    }
+    final ctx = Get.context;
+    if (ctx == null) return;
+    if (gFFI.id.isNotEmpty) {
+      showToast('Önce açık bağlantıyı kapat, sonra linki yeniden aç');
+      return;
+    }
+    await connect(ctx, id, loginMethod: 'uzak-izle:$kod');
+  } finally {
+    _uzakIzleAciliyor = false;
+  }
 }
 
 connectMainDesktop(String id,

@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:uni_links/uni_links.dart';
 import 'package:flutter_hbb/mobile/pages/server_page.dart';
 import 'package:flutter_hbb/mobile/pages/settings_page.dart';
 import 'package:flutter_hbb/web/settings_page.dart';
@@ -40,10 +43,30 @@ class HomePageState extends State<HomePage> {
     });
   }
 
+  StreamSubscription? _uzakIzleLinki;
+
   @override
   void initState() {
     super.initState();
     initPages();
+    // Uzak: izle linki girişsiz de açılır. Uygulama açıkken gelen linki ConnectionPage dinler;
+    // o sayfa ağaçta değilken (giriş ekranı ya da başka sekme) izle linkini burası açar.
+    if (!isWeb) {
+      _uzakIzleLinki = uriLinkStream.listen((Uri? uri) {
+        final connectionPageAcik = gFFI.userModel.isLogin &&
+            _selectedIndex == 0 &&
+            !bind.isIncomingOnly();
+        if (uri != null && uri.authority == 'izle' && !connectionPageAcik) {
+          handleUriLink(uri: uri);
+        }
+      }, onError: (_) {});
+    }
+  }
+
+  @override
+  void dispose() {
+    _uzakIzleLinki?.cancel();
+    super.dispose();
   }
 
   void initPages() {

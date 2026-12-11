@@ -479,6 +479,9 @@ class UzakOturumKatmani extends StatefulWidget {
   /// Mobilde dosya aktarımı/kamera aynı FFI'yi kullanır: oturum kapanıp sonra açılır.
   final void Function({bool dosya, bool kamera}) ayrilipAc;
 
+  /// İzle linkiyle açılan oturum: yalnız görüntü + ses (view-only, girdi araçları yok).
+  final bool izle;
+
   const UzakOturumKatmani({
     Key? key,
     required this.id,
@@ -491,6 +494,7 @@ class UzakOturumKatmani extends StatefulWidget {
     required this.ayril,
     required this.digerEylemler,
     required this.ayrilipAc,
+    this.izle = false,
   }) : super(key: key);
 
   @override
@@ -576,7 +580,7 @@ class _UzakOturumKatmaniState extends State<UzakOturumKatmani> {
   // ---------- eylemler ----------
 
   bool get _klavyeIzinli =>
-      !ffi.ffiModel.viewOnly && ffi.ffiModel.keyboard;
+      !widget.izle && !ffi.ffiModel.viewOnly && ffi.ffiModel.keyboard;
 
   bool get _mac => ffi.ffiModel.pi.platform == kPeerPlatformMacOS;
 
@@ -855,6 +859,7 @@ class _UzakOturumKatmaniState extends State<UzakOturumKatmani> {
             : _r.textFaint;
     final fps = (q.fps ?? '').trim();
     final gecikme = (q.delay ?? '').trim();
+    if (widget.izle) return _izleRozeti(ad, renk);
     return GestureDetector(
       onTap: () async {
         await bind.sessionToggleOption(
@@ -878,6 +883,26 @@ class _UzakOturumKatmaniState extends State<UzakOturumKatmani> {
           ),
         ]),
       ),
+    );
+  }
+
+  Widget _izleRozeti(String yol, Color renk) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: _r.bg.withOpacity(0.88),
+        borderRadius: BorderRadius.circular(UzakKose.tam),
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        UzakNokta(_r.danger, boyut: 7),
+        const SizedBox(width: 6),
+        Text('CANLI',
+            style: UzakYazi.caption(_r, renk: _r.danger)
+                .copyWith(fontSize: 11, fontWeight: FontWeight.w800)),
+        const SizedBox(width: 6),
+        Text('İzliyorsun · $yol',
+            style: UzakYazi.caption(_r, renk: _r.text).copyWith(fontSize: 11)),
+      ]),
     );
   }
 
@@ -1048,7 +1073,7 @@ class _UzakOturumKatmaniState extends State<UzakOturumKatmani> {
 
     final oyunAcik = bind.sessionOyunModuAcik(sessionId: ffi.sessionId);
     final bizden = <Widget>[
-      if (masaustuPeer && pi.platform == kPeerPlatformWindows)
+      if (masaustuPeer && pi.platform == kPeerPlatformWindows && !widget.izle)
         _Arac(Icons.sports_esports_rounded,
             oyunAcik ? 'Oyun modunu kapat' : 'Oyun modu', () async {
           _menu(false);
@@ -1078,7 +1103,12 @@ class _UzakOturumKatmaniState extends State<UzakOturumKatmani> {
         }, secili: _kisayol),
     ];
 
-    final araclar = <Widget>[
+    final araclar = widget.izle
+        ? <Widget>[
+            _Arac(Icons.photo_camera_outlined, 'Ekran görüntüsü',
+                _ekranGoruntusu),
+          ]
+        : <Widget>[
       if (masaustuPeer)
         _Arac(Icons.folder_outlined, 'Dosya',
             () => _ayrilipAcSor(dosya: true)),
@@ -1124,7 +1154,8 @@ class _UzakOturumKatmaniState extends State<UzakOturumKatmani> {
           const _Baslik('HIZLI', ust: 0),
           _Izgara(hizli, ara: 8),
         ],
-        const _Baslik('GÖRÜNTÜ'),
+        if (!widget.izle) const _Baslik('GÖRÜNTÜ'),
+        if (!widget.izle)
         _Segment(
           secenekler: const [
             ['hiz', 'Hız'],
@@ -1193,7 +1224,7 @@ class _UzakOturumKatmaniState extends State<UzakOturumKatmani> {
           const _Baslik('BİZDEN'),
           _Izgara(bizden),
         ],
-        const _Baslik('RUSTDESK ARAÇLARI'),
+        _Baslik(widget.izle ? 'ARAÇLAR' : 'RUSTDESK ARAÇLARI'),
         _Izgara(araclar),
         const SizedBox(height: 10),
         SizedBox(

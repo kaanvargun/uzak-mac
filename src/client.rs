@@ -2893,6 +2893,7 @@ pub struct LoginConfigHandler {
     password_source: PasswordSource, // where the sent password comes from
     shared_password: Option<String>, // Store the shared password
     pub uzak_bilet: String, // Uzak: bu bağlantı için hesap bileti (tek gönderim)
+    pub uzak_izle_kod: String, // Uzak: paylaşım linki kodu (yalnız bellekte; izle = view-only)
     pub enable_trusted_devices: bool,
     pub record_state: bool,
     pub record_permission: bool,
@@ -2968,7 +2969,14 @@ impl LoginConfigHandler {
         self.id = id;
         self.conn_type = conn_type;
         self.login_method = Default::default();
-        if !login_method.is_empty() && !self.set_login_method(login_method) {
+        self.uzak_izle_kod = login_method
+            .strip_prefix(UZAK_IZLE_ONEK)
+            .unwrap_or_default()
+            .to_owned();
+        if !login_method.is_empty()
+            && self.uzak_izle_kod.is_empty()
+            && !self.set_login_method(login_method)
+        {
             log::warn!("Failed to initialize login method: {}", login_method);
         }
         let config = self.load_config();
@@ -3215,6 +3223,10 @@ impl LoginConfigHandler {
     // `toggle_option()` is only called in a session.
     // Custom client advanced settings will not effect this function.
     pub fn toggle_option(&mut self, name: String) -> Option<Message> {
+        // Uzak: izle oturumu hep view-only; kapatma denemesi bu ID'nin kayıtlı ayarına yazılmasın.
+        if name == "view-only" && !self.uzak_izle_kod.is_empty() {
+            return None;
+        }
         let mut option = OptionMessage::default();
         let mut config = self.load_config();
         if name == "show-remote-cursor" {
@@ -3509,7 +3521,7 @@ impl LoginConfigHandler {
         } else if name == "allow_swap_key" {
             self.config.allow_swap_key.v
         } else if name == "view-only" {
-            self.config.view_only.v
+            self.config.view_only.v || !self.uzak_izle_kod.is_empty()
         } else if name == "show-my-cursor" {
             self.config.show_my_cursor.v
         } else if name == "follow-remote-cursor" {
@@ -3896,6 +3908,10 @@ impl LoginConfigHandler {
         };
         if self.skips_saved_password() {
             lr.password.clear();
+        }
+        if !self.uzak_izle_kod.is_empty() {
+            lr.password.clear();
+            lr.uzak_izle = uzak_izle_ozet(&self.uzak_izle_kod, &self.hash.challenge);
         }
         match self.conn_type {
             ConnType::FILE_TRANSFER => lr.set_file_transfer(FileTransfer {
@@ -4721,6 +4737,17 @@ pub async fn handle_hash(
             return false;
         }
     }
+    // Uzak: izle linki; parola/bilet/onay yok, host paylaşım kodunun özetini doğrular.
+    if !lc.read().unwrap().uzak_izle_kod.is_empty() {
+        interface.msgbox("connecting", "Connecting...", "Paylaşılan ekrana bağlanılıyor...", "");
+        if let Err(error) =
+            send_login(lc.clone(), String::new(), String::new(), Vec::new(), trust, peer).await
+        {
+            interface.on_error(&error.to_string());
+            return false;
+        }
+        return true;
+    }
     // last password
     let mut password = lc.read().unwrap().password.clone();
     // preset password
@@ -4851,6 +4878,17 @@ pub async fn handle_hash(
     }
     lc.write().unwrap().hash = hash;
     true
+}
+
+/// Uzak: izle linkiyle açılan oturumun login_method'u "uzak-izle:<kod>".
+pub const UZAK_IZLE_ONEK: &str = "uzak-izle:";
+
+/// Web izleyiciyle aynı formül (uzak.js, server/uzak_izle.rs): hex(sha256(kod + challenge)).
+fn uzak_izle_ozet(kod: &str, challenge: &str) -> String {
+    let mut h = Sha256::new();
+    h.update(kod.as_bytes());
+    h.update(challenge.as_bytes());
+    hex::encode(h.finalize())
 }
 
 #[inline]

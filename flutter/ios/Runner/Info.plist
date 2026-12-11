@@ -34,6 +34,7 @@
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>rustdesk</string>
+				<string>uzak</string>
 			</array>
 		</dict>
 	</array>

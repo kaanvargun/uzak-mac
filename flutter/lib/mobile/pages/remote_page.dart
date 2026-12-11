@@ -634,6 +634,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
           ayril: () => clientClose(sessionId, gFFI),
           digerEylemler: _uzakDiger,
           ayrilipAc: _uzakAyrilipAc,
+          izle: uzakIzleOturumu(widget.loginMethod),
         ),
       ),
     ]);

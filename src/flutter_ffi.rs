@@ -3107,7 +3107,12 @@ pub fn session_get_common(
         let v = if key == "is_screenshot_supported" {
             s.is_screenshot_supported().to_string()
         } else if key == "login_method" {
-            s.lc.read().unwrap().get_login_method().to_owned()
+            let lc = s.lc.read().unwrap();
+            if lc.uzak_izle_kod.is_empty() {
+                lc.get_login_method().to_owned()
+            } else {
+                format!("{}{}", crate::client::UZAK_IZLE_ONEK, lc.uzak_izle_kod)
+            }
         } else {
             "".to_owned()
         };
