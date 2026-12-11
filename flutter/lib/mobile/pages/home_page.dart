@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:uni_links/uni_links.dart';
 import 'package:flutter_hbb/mobile/pages/server_page.dart';
 import 'package:flutter_hbb/mobile/pages/settings_page.dart';
@@ -96,9 +97,16 @@ class HomePageState extends State<HomePage> {
   Widget build(BuildContext context) {
     // Uzak: zorunlu giriş (masaüstündeki gibi); giriş yapılınca ana ekran.
     if (!isWeb) {
-      final govde = Obx(() => !gFFI.userModel.isLogin
-          ? const UzakMobilGiris()
-          : _anaEkran(context));
+      final koyu = Theme.of(context).brightness == Brightness.dark;
+      // Uzak: şeffaf durum çubuğunda simgeler zemine göre (açık temada koyu simge).
+      final govde = AnnotatedRegion<SystemUiOverlayStyle>(
+          value: (koyu ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
+              .copyWith(
+                  statusBarColor: Colors.transparent,
+                  systemNavigationBarColor: Colors.transparent),
+          child: Obx(() => !gFFI.userModel.isLogin
+              ? const UzakMobilGiris()
+              : _anaEkran(context)));
       // Uzak: soğuk açılışta bir kez açılış animasyonu (web #acilis ile aynı).
       if (_acilisGosterildi) return govde;
       return Stack(children: [
