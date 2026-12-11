@@ -150,7 +150,11 @@ class UzakHesaplar {
 class UzakGirisSayfasi extends StatefulWidget {
   final VoidCallback? onBasarili;
   final VoidCallback? onIptal;
-  const UzakGirisSayfasi({Key? key, this.onBasarili, this.onIptal})
+
+  /// Telefon/tablet: dar ekrana sığar, mobil metinler.
+  final bool mobil;
+  const UzakGirisSayfasi(
+      {Key? key, this.onBasarili, this.onIptal, this.mobil = false})
       : super(key: key);
 
   @override
@@ -269,8 +273,10 @@ class _UzakGirisSayfasiState extends State<UzakGirisSayfasi> {
           style: UzakYazi.body(r),
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(UzakBosluk.s24),
-            child: SizedBox(
-              width: 340,
+            child: ConstrainedBox(
+              constraints: widget.mobil
+                  ? const BoxConstraints(maxWidth: 340)
+                  : const BoxConstraints.tightFor(width: 340),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -284,25 +290,38 @@ class _UzakGirisSayfasiState extends State<UzakGirisSayfasi> {
                         borderRadius: BorderRadius.circular(UzakKose.lg),
                         border: Border.all(color: r.border),
                       ),
-                      child: Icon(Icons.desktop_windows_rounded,
-                          color: r.text, size: 28),
+                      child: Icon(
+                          widget.mobil
+                              ? Icons.connected_tv_rounded
+                              : Icons.desktop_windows_rounded,
+                          color: r.text,
+                          size: 28),
                     ),
                   ),
                   const SizedBox(height: UzakBosluk.s16),
-                  Text(diyalog ? 'Hesap ekle' : 'Uzak',
+                  Text(
+                      diyalog
+                          ? 'Hesap ekle'
+                          : (widget.mobil ? 'Uzak\'a giriş yap' : 'Uzak'),
                       textAlign: TextAlign.center, style: UzakYazi.display(r)),
                   const SizedBox(height: UzakBosluk.s4),
                   Text(
                     _kayit
                         ? 'Yeni hesap oluştur'
-                        : 'Devam etmek için hesabına giriş yap',
+                        : (widget.mobil && !diyalog
+                            ? 'Cihazların hesabında; giriş yapınca listelenir.'
+                            : 'Devam etmek için hesabına giriş yap'),
                     textAlign: TextAlign.center,
                     style: UzakYazi.body(r, renk: r.textMuted),
                   ),
                   const SizedBox(height: UzakBosluk.s24),
                   _alan(r, _ad, 'Kullanıcı adı', odak: true),
-                  _alan(r, _sifre, 'Şifre', gizli: true),
-                  if (_kayit) _alan(r, _sifre2, 'Şifre (tekrar)', gizli: true),
+                  _alan(r, _sifre, widget.mobil ? 'Parola' : 'Şifre',
+                      gizli: true),
+                  if (_kayit)
+                    _alan(r, _sifre2,
+                        widget.mobil ? 'Parola (tekrar)' : 'Şifre (tekrar)',
+                        gizli: true),
                   if (_hata.isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.only(bottom: UzakBosluk.s12),
@@ -323,6 +342,12 @@ class _UzakGirisSayfasiState extends State<UzakGirisSayfasi> {
                       genis: true,
                       yukleniyor: _mesgul,
                       onPressed: _gonder),
+                  if (widget.mobil) ...[
+                    const SizedBox(height: UzakBosluk.s12),
+                    Text('Kendi cihazlarına parolasız bağlanırsın (bilet)',
+                        textAlign: TextAlign.center,
+                        style: UzakYazi.small(r)),
+                  ],
                   const SizedBox(height: UzakBosluk.s8),
                   UzakDugme(
                       _kayit

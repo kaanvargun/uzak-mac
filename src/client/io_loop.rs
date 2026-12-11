@@ -438,7 +438,6 @@ impl<T: InvokeUiSession> Remote<T> {
                     }
                 }
                 log::debug!("Exit io_loop of id={}", self.handler.get_id());
-                #[cfg(not(any(target_os = "android", target_os = "ios")))]
                 crate::client::oyun_modu::oturum_kapandi(&self.handler.get_id());
                 // Stop client audio server.
                 if let Some(s) = self.stop_voice_call_sender.take() {
@@ -1773,7 +1772,6 @@ impl<T: InvokeUiSession> Remote<T> {
                         self.send_toggle_virtual_display_msg(peer).await;
                         self.send_toggle_privacy_mode_msg(peer).await;
                     }
-                    #[cfg(not(any(target_os = "android", target_os = "ios")))]
                     if crate::client::oyun_modu::aktif(&self.handler.get_id()) {
                         self.oyun_gecis = 1;
                         return true;
@@ -1855,13 +1853,11 @@ impl<T: InvokeUiSession> Remote<T> {
                                 return false;
                             }
                         }
-                        #[cfg(not(any(target_os = "android", target_os = "ios")))]
                         let oyun_ekran = pi
                             .displays
                             .get(pi.current_display as usize)
                             .map(|d| (d.width, d.height));
                         self.handler.handle_peer_info(pi);
-                        #[cfg(not(any(target_os = "android", target_os = "ios")))]
                         if self.handler.is_default() {
                             crate::client::oyun_modu::kendiliginden_ac(
                                 self.handler.clone(),
@@ -2368,11 +2364,9 @@ impl<T: InvokeUiSession> Remote<T> {
                     Some(misc::Union::AudioFormat(f)) => {
                         self.audio_sender.send(MediaData::AudioFormat(f)).ok();
                     }
-                    #[cfg(not(any(target_os = "android", target_os = "ios")))]
                     Some(misc::Union::OyunCevap(c)) => {
                         crate::client::oyun_modu::cevap(&self.handler.get_id(), c);
                     }
-                    #[cfg(not(any(target_os = "android", target_os = "ios")))]
                     Some(misc::Union::OyunTunel(t)) => {
                         crate::client::oyun_tunel::gelen(t);
                     }
@@ -3002,7 +2996,6 @@ impl<T: InvokeUiSession> Remote<T> {
         let decode_fps = Arc::new(RwLock::new(None));
         let frame_count = Arc::new(RwLock::new(0));
         let discard_queue = Arc::new(RwLock::new(false));
-        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         crate::client::oyun_modu::hat_kaydet(
             &self.handler.get_id(),
             display,

@@ -589,6 +589,11 @@ pub fn kendiliginden_ac<T: crate::ui_session_interface::InvokeUiSession>(
             }),
         );
     }
+    // Mobilde kendiliğinden açılmaz (hücresel veri, pil); menüden session_oyun_modu ile açılır.
+    // Tünel yolu ve ekran ipucu yine de kaydedilir.
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let _ = (s, sabit);
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     otomatik_baslat(
         id,
         sabit,

@@ -11,6 +11,8 @@ env:
   CARGO_NDK_VERSION: "3.1.2"
   ANDROID_FLUTTER_VERSION: "3.24.5"
   NDK_VERSION: "r28c"
+  # Oyun modu istemcisi (libs/oyun) moonlight-common-c'yi buradan derler.
+  MOONLIGHT_COMMON_C: "${{ github.workspace }}/third/moonlight-common-c"
   VCPKG_BINARY_SOURCES: "clear;x-gha,readwrite"
   VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
   ANDROID_KEYSTORE_B64: "${{ secrets.ANDROID_KEYSTORE_B64 }}"

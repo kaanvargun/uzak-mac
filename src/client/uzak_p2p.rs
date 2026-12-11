@@ -42,7 +42,12 @@ pub enum Olay {
 /// Varsayılan KAPALI: gerçek ağda doğrulanana dek. 2026-12-05 kopmalarının (fps düşüşü, 30+ sn'de
 /// "Reset by the peer") nedeni `oku`daki yutulan TestDelay idi. Açmak için "uzak-p2p" = "Y".
 pub fn acik() -> bool {
-    LocalConfig::get_option("uzak-p2p") == "Y"
+    let o = LocalConfig::get_option("uzak-p2p");
+    // Telefon/tablet: web istemcisiyle aynı WebRTC yolu (TURN dahil) varsayılan AÇIK; "N" kapatır.
+    if cfg!(any(target_os = "android", target_os = "ios")) {
+        return o != "N";
+    }
+    o == "Y"
 }
 
 pub fn baslat(lc: Arc<RwLock<LoginConfigHandler>>, pk: Vec<u8>) -> Deneme {

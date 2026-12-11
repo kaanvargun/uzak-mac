@@ -105,9 +105,7 @@ mod audio_state_tests;
 pub mod file_trait;
 pub mod helper;
 pub mod io_loop;
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod oyun_modu;
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod oyun_tunel;
 pub mod uzak_p2p;
 pub mod screenshot;
@@ -4120,10 +4118,7 @@ pub fn start_video_thread<F, T>(
                                     //
                                     // to-do: fix the error
                                     log::error!("handle video frame error, {}", e);
-                                    #[cfg(not(any(target_os = "android", target_os = "ios")))]
                                     let oyun = crate::client::oyun_modu::cozme_hatasi(&session.lc.read().unwrap().id);
-                                    #[cfg(any(target_os = "android", target_os = "ios"))]
-                                    let oyun = false;
                                     if !oyun {
                                         session.refresh_video(display as _);
                                     }

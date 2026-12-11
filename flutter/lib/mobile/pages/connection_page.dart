@@ -17,6 +17,7 @@ import '../../consts.dart';
 import '../../models/model.dart';
 import '../../models/platform_model.dart';
 import 'home_page.dart';
+import 'uzak_mobil_ana.dart';
 
 /// Connection page for connecting to a remote peer.
 class ConnectionPage extends StatefulWidget implements PageShape {
@@ -80,6 +81,8 @@ class _ConnectionPageState extends State<ConnectionPage> {
   @override
   Widget build(BuildContext context) {
     Provider.of<FfiModel>(context);
+    // Uzak: telefon/tablette bizim ana ekran (tek arama, hesap kartları, stok sekmeler altta).
+    if (!isWeb && (isAndroid || isIOS)) return const UzakMobilAnaGovde();
     return CustomScrollView(
       slivers: [
         SliverList(

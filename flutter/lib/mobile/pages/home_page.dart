@@ -8,6 +8,7 @@ import '../../common/widgets/chat_page.dart';
 import '../../models/platform_model.dart';
 import '../../models/state_model.dart';
 import 'connection_page.dart';
+import '../widgets/uzak_mobil_hesap.dart';
 
 abstract class PageShape extends Widget {
   final String title = "";
@@ -49,7 +50,7 @@ class HomePageState extends State<HomePage> {
     _pages.clear();
     if (!bind.isIncomingOnly()) {
       _pages.add(ConnectionPage(
-        appBarActions: [],
+        appBarActions: [if (!isWeb) const UzakMobilHesapDugmesi()],
       ));
     }
     if (isAndroid && !bind.isOutgoingOnly()) {
@@ -59,8 +60,25 @@ class HomePageState extends State<HomePage> {
     _pages.add(SettingsPage());
   }
 
+  /// Uzak: "Ekranımı paylaş" kartı Paylaş sekmesine (ServerPage) geçirir.
+  void paylasSekmesineGec() {
+    final i = _pages.indexWhere((p) => p is ServerPage);
+    if (i < 0 || i == _selectedIndex) return;
+    setState(() => _selectedIndex = i);
+  }
+
   @override
   Widget build(BuildContext context) {
+    // Uzak: zorunlu giriş (masaüstündeki gibi); giriş yapılınca ana ekran.
+    if (!isWeb) {
+      return Obx(() => !gFFI.userModel.isLogin
+          ? const UzakMobilGiris()
+          : _anaEkran(context));
+    }
+    return _anaEkran(context);
+  }
+
+  Widget _anaEkran(BuildContext context) {
     return WillPopScope(
         onWillPop: () async {
           if (_selectedIndex != 0) {

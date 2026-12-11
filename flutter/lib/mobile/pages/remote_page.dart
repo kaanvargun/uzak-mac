@@ -25,6 +25,7 @@ import '../../models/shortcut_model.dart';
 import '../../utils/image.dart';
 import '../widgets/dialog.dart';
 import '../widgets/custom_scale_widget.dart';
+import '../widgets/uzak_oturum.dart';
 
 final initText = '1' * 1024;
 
@@ -89,7 +90,7 @@ class RemotePage extends StatefulWidget {
 
 class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   Timer? _timer;
-  bool _showBar = !isWebDesktop;
+  bool _showBar = !isWebDesktop && !uzakMobilOturum;
   bool _showGestureHelp = false;
   String _value = '';
   Orientation? _currentOrientation;
@@ -113,6 +114,15 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   final TextEditingController _textController =
       TextEditingController(text: initText);
 
+  // Uzak mobil oturum arayüzü (uzak_oturum.dart)
+  final _uzakMenu = ValueNotifier<bool>(false);
+  final _uzakYerlesim =
+      ValueNotifier<String>(uzakMobilOturum ? uzakYerlesim() : 'sigdir');
+  final _uzakOto = UzakOtoKlavye();
+  bool _uzakSesli = false;
+  // Dosya aktarımı/kamera mobilde aynı gFFI'yi kullanır: oturum tamamen kapanınca açılır.
+  static VoidCallback? _uzakKapaninca;
+
   _RemotePageState(String id) {
     initSharedStates(id);
     gFFI.chatModel.voiceCallStatus.value = VoiceCallStatus.notStarted;
@@ -132,9 +142,17 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual, overlays: []);
-      gFFI.dialogManager
-          .showLoading(translate('Connecting...'), onCancel: closeConnection);
+      // Uzak: stok yükleme diyaloğu yerine UzakBaglaniyor (emptyOverlay altında).
+      if (!uzakMobilOturum) {
+        gFFI.dialogManager
+            .showLoading(translate('Connecting...'), onCancel: closeConnection);
+      }
     });
+    if (uzakMobilOturum && isAndroid) {
+      gFFI.invokeMethod("get_value", "KEY_IS_SUPPORT_VOICE_CALL").then((v) {
+        if (v == true) _uzakSesli = true;
+      });
+    }
     WakelockManager.enable(_uniqueKey);
     _physicalFocusNode.requestFocus();
     HardwareKeyboard.instance.addHandler(_handleLocalKeyEvent);
@@ -221,6 +239,11 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     // The inner logic of `on_voice_call_closed` will check if the voice call is active.
     // Only one client is considered here for now.
     gFFI.chatModel.onVoiceCallClosed("End connection");
+    _uzakMenu.dispose();
+    _uzakYerlesim.dispose();
+    final sonra = _uzakKapaninca;
+    _uzakKapaninca = null;
+    if (sonra != null) Future.delayed(Duration.zero, sonra);
   }
 
   @override
@@ -278,9 +301,12 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         /// the Overlay key will be set with _blockableOverlayState in BlockableOverlay
         /// see override build() in [BlockableOverlay]
         state: _blockableOverlayState,
-        underlying: Container(
-          color: bgColor,
-        ),
+        underlying: uzakMobilOturum
+            ? UzakBaglaniyor(
+                id: widget.id, ffi: gFFI, onVazgec: closeConnection)
+            : Container(
+                color: bgColor,
+              ),
       );
 
   void onSoftKeyboardChanged(bool visible) {
@@ -492,10 +518,16 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final keyboardIsVisible =
         keyboardVisibilityController.isVisible && _showEdit;
-    final showActionButton = !_showBar || keyboardIsVisible || _showGestureHelp;
+    final showActionButton = uzakMobilOturum
+        ? _showGestureHelp
+        : (!_showBar || keyboardIsVisible || _showGestureHelp);
 
     return WillPopScope(
       onWillPop: () async {
+        if (uzakMobilOturum && _uzakMenu.value) {
+          _uzakMenu.value = false;
+          return false;
+        }
         clientClose(sessionId, gFFI);
         return false;
       },
@@ -545,7 +577,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                       : Offstage(),
                 ],
               )),
-          body: Obx(
+          body: _uzakGovde(Obx(
             () => getRawPointerAndKeyBody(Overlay(
               initialEntries: [
                 OverlayEntry(builder: (context) {
@@ -568,10 +600,12 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                                 color: MyTheme.canvasColor,
                                 child: inputModel.isPhysicalMouse.value
                                     ? getBodyForMobile()
-                                    : RawTouchGestureDetectorRegion(
-                                        child: getBodyForMobile(),
-                                        ffi: gFFI,
-                                      ),
+                                    : uzakMobilOturum
+                                        ? _uzakDokunmaGovdesi()
+                                        : RawTouchGestureDetectorRegion(
+                                            child: getBodyForMobile(),
+                                            ffi: gFFI,
+                                          ),
                               );
                             }),
                           ),
@@ -579,8 +613,128 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                 })
               ],
             )),
-          )),
+          ))),
     );
+  }
+
+  // Uzak oturum katmanı (S1-S12) gövdenin üstünde kardeş olarak durur: düğmeler uzak PC'ye dokunma göndermez.
+  Widget _uzakGovde(Widget govde) {
+    if (!uzakMobilOturum) return govde;
+    return Stack(children: [
+      Positioned.fill(child: govde),
+      Positioned.fill(
+        child: UzakOturumKatmani(
+          id: widget.id,
+          ffi: gFFI,
+          menuAcik: _uzakMenu,
+          yerlesim: _uzakYerlesim,
+          klavyeAcik: _uzakKlavyeAcik,
+          klavyeAcKapat: _uzakKlavyeAcKapat,
+          sohbet: () => onPressedTextChat(widget.id),
+          ayril: () => clientClose(sessionId, gFFI),
+          digerEylemler: _uzakDiger,
+          ayrilipAc: _uzakAyrilipAc,
+        ),
+      ),
+    ]);
+  }
+
+  // Tam doldur: görüntü + dokunma bölgesi birlikte uzatılır, üst katmanlar (yardım tuşları, sanal fare) uzatılmaz.
+  // Otomatik klavye için dokunuşlar yarı saydam dinleyiciyle izlenir (hareket algılayıcıya karışmaz).
+  Widget _uzakDokunmaGovdesi() => ValueListenableBuilder<String>(
+        valueListenable: _uzakYerlesim,
+        builder: (context, yerlesim, _) {
+          void birak(PointerEvent e) => _uzakOto.birakildi(e,
+              ffi: gFFI,
+              acik: _uzakKlavyeAcik,
+              ac: openKeyboard,
+              kapat: _uzakKlavyeKapat);
+          return Listener(
+            behavior: HitTestBehavior.translucent,
+            onPointerDown: _uzakOto.basildi,
+            onPointerUp: birak,
+            onPointerCancel: birak,
+            child: yerlesim == 'doldur'
+                ? Stack(fit: StackFit.expand, children: [
+                    UzakUzatma(
+                      ffi: gFFI,
+                      child: RawTouchGestureDetectorRegion(
+                        child: getBodyForMobile(yalnizGoruntu: true),
+                        ffi: gFFI,
+                      ),
+                    ),
+                    getBodyForMobile(goruntusuz: true),
+                  ])
+                : RawTouchGestureDetectorRegion(
+                    child: getBodyForMobile(),
+                    ffi: gFFI,
+                  ),
+          );
+        },
+      );
+
+  bool _uzakKlavyeAcik() => keyboardVisibilityController.isVisible && _showEdit;
+
+  void _uzakKlavyeKapat() {
+    setState(() => _showEdit = false);
+    gFFI.invokeMethod("enable_soft_keyboard", false);
+    _mobileFocusNode.unfocus();
+    _physicalFocusNode.requestFocus();
+  }
+
+  void _uzakKlavyeAcKapat() {
+    _uzakOto.elleDegisti();
+    if (_uzakKlavyeAcik()) {
+      _uzakKlavyeKapat();
+    } else {
+      openKeyboard();
+    }
+  }
+
+  // "Diğer": eski stok alt çubuğun ve menülerin tamamı.
+  List<UzakOturumEylem> _uzakDiger() {
+    final m = gFFI.ffiModel;
+    final klavye = !m.viewOnly && m.keyboard;
+    return [
+      UzakOturumEylem('Görüntü ve kalite ayarları', Icons.tune_rounded, () {
+        setState(() => _showEdit = false);
+        showOptions(context, widget.id, gFFI.dialogManager);
+      }),
+      UzakOturumEylem('Tüm işlemler', Icons.more_vert_rounded, () {
+        setState(() => _showEdit = false);
+        showActions(widget.id);
+      }),
+      if (klavye && !m.isPeerAndroid)
+        UzakOturumEylem('Dokunma hareketleri ve sanal fare',
+            Icons.touch_app_outlined,
+            () => setState(() => _showGestureHelp = true)),
+      if (klavye && m.isPeerAndroid)
+        UzakOturumEylem('Android tuşları', Icons.build_outlined,
+            () => gFFI.dialogManager.toggleMobileActionsOverlay(ffi: gFFI)),
+      if (_uzakSesli)
+        UzakOturumEylem('Sesli arama', Icons.call_outlined,
+            () => showChatOptions(widget.id)),
+    ];
+  }
+
+  void _uzakAyrilipAc({bool dosya = false, bool kamera = false}) {
+    final id = widget.id;
+    final loginMethod = widget.loginMethod;
+    final password = widget.password;
+    final isSharedPassword = widget.isSharedPassword;
+    final forceRelay = widget.forceRelay ?? false;
+    _uzakKapaninca = () {
+      final ctx = globalKey.currentContext;
+      if (ctx == null) return;
+      connect(ctx, id,
+          isFileTransfer: dosya,
+          isViewCamera: kamera,
+          loginMethod: loginMethod,
+          password: password,
+          isSharedPassword: isSharedPassword,
+          forceRelay: forceRelay);
+    };
+    closeConnection();
   }
 
   bool _handleLocalKeyEvent(KeyEvent event) => handleMobileLocalKeyEvent(event,
@@ -706,15 +860,26 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       !gFFI.canvasModel.cursorEmbedded &&
       !gFFI.inputModel.relativeMouseMode.value;
 
-  Widget getBodyForMobile() {
+  /// Uzak "Tam doldur": [yalnizGoruntu] uzatılan görüntü + imleç, [goruntusuz] üstteki uzatılmayan katmanlar.
+  Widget getBodyForMobile(
+      {bool yalnizGoruntu = false, bool goruntusuz = false}) {
+    if (yalnizGoruntu) {
+      return Container(
+          color: MyTheme.canvasColor,
+          child: Stack(children: [
+            ImagePaint(ffiModel: gFFI.ffiModel),
+            if (showCursorPaint) CursorPaint(widget.id),
+          ]));
+    }
     return Container(
-        color: MyTheme.canvasColor,
+        color: goruntusuz ? null : MyTheme.canvasColor,
         child: Stack(children: () {
           final paints = [
-            ImagePaint(ffiModel: gFFI.ffiModel),
+            if (!goruntusuz) ImagePaint(ffiModel: gFFI.ffiModel),
             Positioned(
-              top: 10,
-              right: 10,
+              top: uzakMobilOturum ? 48 : 10,
+              left: uzakMobilOturum ? 12 : null,
+              right: uzakMobilOturum ? null : 10,
               child: QualityMonitor(gFFI.qualityMonitorModel),
             ),
             Obx(() {
@@ -756,7 +921,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                     ).workaroundFreezeLinuxMint(),
             ),
           ];
-          if (showCursorPaint) {
+          if (showCursorPaint && !goruntusuz) {
             paints.add(CursorPaint(widget.id));
           }
           if (gFFI.ffiModel.touchMode) {

@@ -61,6 +61,14 @@ class UzakPaylas {
     kopyala();
   }
 
+  /// Android Paylaş sekmesi: pencere seçimi yok, tüm ekran için yeni kod yazar (kopyalamaz).
+  static Future<void> baslatTumEkran() async {
+    await bind.mainSetOption(key: _kPencereAd, value: '');
+    await bind.mainSetOption(key: _kPencere, value: '');
+    await bind.mainSetOption(key: _kIzle, value: _yeniKod());
+    await yukle();
+  }
+
   static Future<void> durdur() async {
     await bind.mainSetOption(key: _kIzle, value: '');
     await yukle();

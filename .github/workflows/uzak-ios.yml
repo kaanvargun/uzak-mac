@@ -15,6 +15,8 @@ on:
 env:
   RUST_VERSION: "1.75"
   FLUTTER_VERSION: "3.24.5"
+  # Oyun modu istemcisi (libs/oyun) moonlight-common-c'yi buradan derler.
+  MOONLIGHT_COMMON_C: "${{ github.workspace }}/third/moonlight-common-c"
   VCPKG_BINARY_SOURCES: "clear;x-gha,readwrite"
   VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
   TAKIM: "ZTMLKJPNDS"

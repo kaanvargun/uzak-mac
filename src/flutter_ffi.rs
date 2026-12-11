@@ -1866,6 +1866,8 @@ pub fn cm_get_clients_length() -> usize {
 pub fn main_init(app_dir: String, custom_client_config: String) {
     initialize(&app_dir, &custom_client_config);
     crate::keyboard::shortcuts::reload_from_config();
+    #[cfg(target_os = "ios")]
+    crate::yedek_sunucu::baslat_ayri();
 }
 
 pub fn main_device_id(id: String) {
@@ -2164,7 +2166,6 @@ pub fn session_on_waiting_for_image_dialog_show(session_id: SessionID) {
 
 /// Oyun modu (Moonlight/Apollo akışı). Boş dönüş = başarılı, değilse hata metni.
 pub fn session_oyun_modu(session_id: SessionID, ac: bool) -> String {
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         use crate::client::{oyun_modu, Interface};
         if !ac {
@@ -2195,19 +2196,12 @@ pub fn session_oyun_modu(session_id: SessionID, ac: bool) -> String {
         );
         String::new()
     }
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    {
-        let _ = (session_id, ac);
-        "desteklenmiyor".to_owned()
-    }
 }
 
 pub fn session_oyun_modu_acik(session_id: SessionID) -> SyncReturn<bool> {
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     if let Some(session) = sessions::get_session_by_session_id(&session_id) {
         return SyncReturn(crate::client::oyun_modu::aktif(&crate::client::Interface::get_id(&*session)));
     }
-    let _ = session_id;
     SyncReturn(false)
 }
 

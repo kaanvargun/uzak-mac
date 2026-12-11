@@ -20,6 +20,7 @@ import '../../models/platform_model.dart';
 import '../widgets/deploy_dialog.dart';
 import '../../models/shortcut_model.dart';
 import '../widgets/dialog.dart';
+import '../widgets/uzak_mobil_ayarlar.dart';
 import 'home_page.dart';
 import 'mobile_keyboard_shortcuts_page.dart';
 import 'scan_page.dart';
@@ -740,6 +741,8 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
           SettingsSection(
             title: Text(translate('Account')),
             tiles: [
+              if (!isWeb) uzakHesapSatiri(),
+              if (isWeb)
               SettingsTile(
                 title: Obx(() => Text(gFFI.userModel.userName.value.isEmpty
                     ? translate('Login')
@@ -1048,6 +1051,9 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
             tiles: shareScreenTiles,
           ),
         if (!bind.isIncomingOnly()) defaultDisplaySection(),
+        if (!isWeb) uzakAyarlarBolumu(context, () {
+          if (mounted) setState(() {});
+        }),
         if (isAndroid &&
             !disabledSettings &&
             !outgoingOnly &&

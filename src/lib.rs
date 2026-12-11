@@ -19,7 +19,6 @@ mod lan;
 mod rendezvous_mediator;
 #[cfg(not(any(target_os = "ios")))]
 pub use self::rendezvous_mediator::*;
-#[cfg(not(any(target_os = "ios")))]
 mod yedek_sunucu;
 /// cbindgen:ignore
 pub mod common;

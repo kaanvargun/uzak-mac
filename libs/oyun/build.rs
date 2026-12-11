@@ -3,9 +3,16 @@ use std::{env, path::PathBuf};
 
 fn main() {
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
-    let mlc = env::var("MOONLIGHT_COMMON_C")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| manifest.join("../../../moonlight-common-c"));
+    println!("cargo:rerun-if-env-changed=MOONLIGHT_COMMON_C");
+    // Yerel Windows ağacında src\moonlight-common-c, depoda (CI) third/moonlight-common-c.
+    let mlc = env::var("MOONLIGHT_COMMON_C").map(PathBuf::from).unwrap_or_else(|_| {
+        let yerel = manifest.join("../../../moonlight-common-c");
+        if yerel.exists() {
+            yerel
+        } else {
+            manifest.join("../../third/moonlight-common-c")
+        }
+    });
     let mlc = mlc.canonicalize().expect("moonlight-common-c bulunamadi");
     // cl.exe `\\?\` önekli yolları kabul etmiyor
     let mlc = PathBuf::from(mlc.to_string_lossy().trim_start_matches(r"\\?\").to_string());
@@ -74,6 +81,7 @@ fn main() {
     }
 
     let bindings = bindgen::Builder::default()
+        .clang_args(mobil_sysroot(&target_os))
         .header(mlc.join("src/Limelight.h").to_string_lossy())
         .allowlist_function("Li.*")
         .allowlist_type("_?(STREAM_CONFIGURATION|SERVER_INFORMATION|DECODE_UNIT|LENTRY|DECODER_RENDERER_CALLBACKS|AUDIO_RENDERER_CALLBACKS|CONNECTION_LISTENER_CALLBACKS|OPUS_MULTISTREAM_CONFIGURATION|RTP_AUDIO_STATS|RTP_VIDEO_STATS|SS_HDR_METADATA).*")
@@ -85,4 +93,44 @@ fn main() {
     bindings
         .write_to_file(PathBuf::from(env::var("OUT_DIR").unwrap()).join("limelight.rs"))
         .unwrap();
+}
+
+/// bindgen (libclang) çapraz derlemede sistem başlıklarını hedef SDK'dan alsın.
+fn mobil_sysroot(target_os: &str) -> Vec<String> {
+    match target_os {
+        "android" => {
+            let Some(ndk) = ["ANDROID_NDK_HOME", "ANDROID_NDK_ROOT", "NDK_HOME"].iter().find_map(|k| env::var(k).ok()) else {
+                return vec![];
+            };
+            let host = if cfg!(windows) {
+                "windows-x86_64"
+            } else if cfg!(target_os = "macos") {
+                "darwin-x86_64"
+            } else {
+                "linux-x86_64"
+            };
+            let sysroot = PathBuf::from(ndk).join("toolchains/llvm/prebuilt").join(host).join("sysroot");
+            if sysroot.exists() {
+                vec![format!("--sysroot={}", sysroot.display())]
+            } else {
+                vec![]
+            }
+        }
+        "ios" => {
+            let sdk = if env::var("CARGO_CFG_TARGET_ABI").map_or(false, |a| a == "sim")
+                || env::var("TARGET").map_or(false, |t| t.ends_with("-sim") || t.starts_with("x86_64"))
+            {
+                "iphonesimulator"
+            } else {
+                "iphoneos"
+            };
+            match std::process::Command::new("xcrun").args(["--sdk", sdk, "--show-sdk-path"]).output() {
+                Ok(o) if o.status.success() => {
+                    vec!["-isysroot".into(), String::from_utf8_lossy(&o.stdout).trim().to_string()]
+                }
+                _ => vec![],
+            }
+        }
+        _ => vec![],
+    }
 }

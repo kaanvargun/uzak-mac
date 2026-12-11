@@ -19,6 +19,16 @@ pub fn baslat() {
     tokio::spawn(izle());
 }
 
+/// iOS: rendezvous_mediator çalışmaz (istemci yalnız). Ana sunucu düşerse istemci de yedeğe geçsin.
+#[allow(dead_code)]
+pub fn baslat_ayri() {
+    std::thread::spawn(|| {
+        if let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() {
+            rt.block_on(izle());
+        }
+    });
+}
+
 async fn ulasilir(adres: &str) -> bool {
     if adres == ANA && std::env::var("UZAK_YEDEK_TEST").is_ok() {
         return false;
