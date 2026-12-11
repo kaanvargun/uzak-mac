@@ -267,3 +267,26 @@ class _Cizim extends CustomPainter {
   @override
   bool shouldRepaint(_Cizim eski) => eski.ms != ms;
 }
+
+/// Masaüstü ana pencere: uygulama açılışında bir kez [UzakAcilis]'i içeriğin üstünde oynatır.
+class UzakAcilisKatmani extends StatefulWidget {
+  final Widget child;
+  const UzakAcilisKatmani({super.key, required this.child});
+
+  @override
+  State<UzakAcilisKatmani> createState() => _UzakAcilisKatmaniState();
+}
+
+class _UzakAcilisKatmaniState extends State<UzakAcilisKatmani> {
+  static bool _bitti = false;
+
+  @override
+  Widget build(BuildContext context) {
+    if (_bitti) return widget.child;
+    return Stack(textDirection: TextDirection.ltr, children: [
+      Positioned.fill(child: widget.child),
+      Positioned.fill(
+          child: UzakAcilis(bitti: () => setState(() => _bitti = true))),
+    ]);
+  }
+}
