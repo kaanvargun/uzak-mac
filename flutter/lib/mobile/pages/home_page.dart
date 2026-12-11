@@ -12,6 +12,7 @@ import '../../models/platform_model.dart';
 import '../../models/state_model.dart';
 import 'connection_page.dart';
 import '../widgets/uzak_mobil_hesap.dart';
+import '../widgets/uzak_acilis.dart';
 
 abstract class PageShape extends Widget {
   final String title = "";
@@ -29,6 +30,7 @@ class HomePage extends StatefulWidget {
 }
 
 class HomePageState extends State<HomePage> {
+  static bool _acilisGosterildi = false;
   var _selectedIndex = 0;
   int get selectedIndex => _selectedIndex;
   final List<PageShape> _pages = [];
@@ -94,9 +96,17 @@ class HomePageState extends State<HomePage> {
   Widget build(BuildContext context) {
     // Uzak: zorunlu giriş (masaüstündeki gibi); giriş yapılınca ana ekran.
     if (!isWeb) {
-      return Obx(() => !gFFI.userModel.isLogin
+      final govde = Obx(() => !gFFI.userModel.isLogin
           ? const UzakMobilGiris()
           : _anaEkran(context));
+      // Uzak: soğuk açılışta bir kez açılış animasyonu (web #acilis ile aynı).
+      if (_acilisGosterildi) return govde;
+      return Stack(children: [
+        Positioned.fill(child: govde),
+        Positioned.fill(
+            child: UzakAcilis(
+                bitti: () => setState(() => _acilisGosterildi = true))),
+      ]);
     }
     return _anaEkran(context);
   }
