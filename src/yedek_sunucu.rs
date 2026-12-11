@@ -55,6 +55,7 @@ fn gec(yedege: bool) {
         "allow-websocket".to_owned(),
         if yedege { "Y" } else { "" }.to_owned(),
     );
+    #[cfg(not(target_os = "ios"))]
     crate::RendezvousMediator::restart();
 }
 
