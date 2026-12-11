@@ -168,6 +168,12 @@ pub fn varsayilanlari_uygula() {
         keys::OPTION_ALLOW_REMOTE_CONFIG_MODIFICATION.to_owned(),
         "Y".to_owned(),
     );
+    drop(d);
+    // Uzak Türkçe: dil seçilmemişse sistem dili yerine Türkçe (Ayarlar > Dil ile değişir).
+    hbb_common::config::DEFAULT_LOCAL_SETTINGS
+        .write()
+        .unwrap()
+        .insert("lang".to_owned(), "tr".to_owned());
 }
 
 /// Diskte şifreli tutulan yerel ayarlar (RustDesk yapılandırma şifrelemesi, makineye bağlı anahtar).
