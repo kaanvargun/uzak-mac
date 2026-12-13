@@ -12,6 +12,7 @@ import 'package:flutter_hbb/models/model.dart';
 import 'package:flutter_hbb/models/input_model.dart';
 
 import './gestures.dart';
+import '../../mobile/widgets/uzak_dokunma.dart';
 
 class RawKeyFocusScope extends StatelessWidget {
   final FocusNode? focusNode;
@@ -116,6 +117,8 @@ class _RawTouchGestureDetectorRegionState
   bool get handleTouch => (isDesktop || isWebDesktop) || ffiModel.touchMode;
   SessionID get sessionId => ffi.sessionId;
   bool get canvasLocked => isMobile && ffi.canvasModel.locked;
+  late final UzakDokunma _uzak = UzakDokunma(ffi);
+  bool get _uzakDokunma => UzakDokunma.etkin(ffi);
 
   @override
   Widget build(BuildContext context) {
@@ -139,6 +142,7 @@ class _RawTouchGestureDetectorRegionState
 
   onTapDown(TapDownDetails d) async {
     lastDeviceKind = d.kind;
+    if (_uzakDokunma) _uzak.dur();
     _lastTapDownGlobalPosition = d.globalPosition;
     if (isNotTouchBasedDevice()) {
       return;
@@ -255,6 +259,10 @@ class _RawTouchGestureDetectorRegionState
     if (isNotTouchBasedDevice()) {
       return;
     }
+    if (_uzakDokunma) {
+      await _uzak.uzunBirak();
+      return;
+    }
     if (handleTouch) {
       await inputModel.tapUp(MouseButtons.left);
     }
@@ -263,6 +271,12 @@ class _RawTouchGestureDetectorRegionState
   // for mobiles
   onLongPress() async {
     if (isNotTouchBasedDevice()) {
+      return;
+    }
+    if (_uzakDokunma) {
+      if (ffi.cursorModel.isInRemoteRect(_cacheLongPressPosition)) {
+        await _uzak.uzunBas(_cacheLongPressPosition);
+      }
       return;
     }
     if (!ffi.ffiModel.isPeerMobile) {
@@ -286,6 +300,10 @@ class _RawTouchGestureDetectorRegionState
   }
 
   onLongPressMoveUpdate(LongPressMoveUpdateDetails d) async {
+    if (_uzakDokunma && !isNotTouchBasedDevice()) {
+      await _uzak.uzunTasi(d.localPosition);
+      return;
+    }
     if (!ffiModel.isPeerMobile || isNotTouchBasedDevice()) {
       return;
     }
@@ -312,6 +330,11 @@ class _RawTouchGestureDetectorRegionState
       return;
     }
 
+    if (_uzakDokunma &&
+        ffi.cursorModel.isInRemoteRect(_doubleFinerTapPosition)) {
+      await _uzak.sagTik(_doubleFinerTapPosition);
+      return;
+    }
     // mobile mouse mode or desktop touch screen
     final isMobileMouseMode = isMobile && !ffiModel.touchMode;
     // We can't use `d.localPosition` here because it's always (0, 0) on desktop.
@@ -357,6 +380,10 @@ class _RawTouchGestureDetectorRegionState
     _lastTapDownDetails = null;
     lastDeviceKind = d.kind ?? lastDeviceKind;
     if (isNotTouchBasedDevice()) {
+      return;
+    }
+    if (_uzakDokunma) {
+      _uzak.panBasla();
       return;
     }
     if (handleTouch) {
@@ -408,6 +435,10 @@ class _RawTouchGestureDetectorRegionState
     if (isNotTouchBasedDevice()) {
       return;
     }
+    if (_uzakDokunma) {
+      _uzak.panGuncelle(d.delta);
+      return;
+    }
     if (ffi.cursorModel.shouldBlock(d.localPosition.dx, d.localPosition.dy)) {
       return;
     }
@@ -425,6 +456,10 @@ class _RawTouchGestureDetectorRegionState
   onOneFingerPanEnd(DragEndDetails d) async {
     _touchModePanStarted = false;
     if (isNotTouchBasedDevice()) {
+      return;
+    }
+    if (_uzakDokunma) {
+      _uzak.panBitir(d.velocity);
       return;
     }
     if (isDesktop || isWebDesktop) {

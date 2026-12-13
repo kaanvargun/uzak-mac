@@ -1409,6 +1409,9 @@ class FfiModel with ChangeNotifier {
       final optLocal = bind.mainGetLocalOption(key: kOptionTouchMode);
       if (optLocal != '') {
         _touchMode = optLocal == 'Y';
+      } else if (isAndroid || isIOS) {
+        // Uzak: telefonda varsayılan dokunma kipi (web istemciyle aynı telefon alışkanlığı).
+        _touchMode = true;
       } else {
         final optSession = await bind.sessionGetOption(
             sessionId: sessionId, arg: kOptionTouchMode);
