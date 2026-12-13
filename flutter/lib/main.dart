@@ -176,6 +176,11 @@ void runMainApp(bool startService) async {
 
 void runMobileApp() async {
   await initEnv(kAppTypeMain);
+  // Yalnız mağaza ekran görüntüsü derlemesi (--dart-define): yerel test sunucusu.
+  const ekranApi = String.fromEnvironment('UZAK_EKRAN_API');
+  if (ekranApi.isNotEmpty) {
+    await bind.mainSetOption(key: 'api-server', value: ekranApi);
+  }
   checkUpdate();
   if (isAndroid) androidChannelInit();
   if (isAndroid) platformFFI.syncAndroidServiceAppDirConfigPath();
