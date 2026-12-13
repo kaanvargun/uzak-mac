@@ -1,10 +1,14 @@
 // Uzak (mobil): başlıktaki hesap düğmesi, "Hesap değiştir" paneli (telefonda alt sayfa,
 // tablette ortada), hesap ekleme ve hesap yönetimi sayfaları.
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common.dart' hide Dialog;
 import 'package:flutter_hbb/desktop/widgets/uzak_hesap.dart';
 import 'package:flutter_hbb/desktop/widgets/uzak_tema.dart';
 import 'package:get/get.dart';
+import 'package:flutter_hbb/models/platform_model.dart';
+import '../../utils/http_service.dart' as http;
 
 import 'uzak_mobil_veri.dart';
 
@@ -70,6 +74,88 @@ Future<void> uzakMobilCikisOnay(BuildContext context) async {
   );
   if (tamam != true) return;
   await UzakHesaplar.cikis();
+}
+
+/// App Store 5.1.1(v): hesabı uygulama içinden kalıcı silme (şifre onaylı).
+Future<void> uzakMobilHesapSilOnay(BuildContext context) async {
+  final r = UzakRenk.of(context);
+  final ad = gFFI.userModel.userName.value;
+  final sifre = TextEditingController();
+  String hata = '';
+  bool mesgul = false;
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setD) => UzakDiyalog(
+        baslik: 'Hesap kalıcı olarak silinsin mi?',
+        icerik: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+                '$ad hesabı ve hesaba bağlı cihaz listesi silinir, bu geri alınamaz. Onaylamak için şifreni yaz.',
+                style: UzakYazi.body(r, renk: r.textMuted)),
+            const SizedBox(height: UzakBosluk.s12),
+            TextField(
+              controller: sifre,
+              obscureText: true,
+              autofocus: true,
+              decoration: const InputDecoration(labelText: 'Şifre'),
+            ),
+            if (hata.isNotEmpty) ...[
+              const SizedBox(height: UzakBosluk.s8),
+              Text(hata, style: UzakYazi.small(r).copyWith(color: r.danger)),
+            ],
+          ],
+        ),
+        eylemler: [
+          UzakDugme('Vazgeç',
+              tur: UzakDugmeTur.metin,
+              onPressed: () => Navigator.of(ctx).pop()),
+          UzakDugme(mesgul ? 'Siliniyor…' : 'Hesabı sil',
+              tur: UzakDugmeTur.tehlike, onPressed: () async {
+            if (mesgul) return;
+            if (sifre.text.isEmpty) {
+              setD(() => hata = 'Şifre gerekli');
+              return;
+            }
+            setD(() {
+              mesgul = true;
+              hata = '';
+            });
+            try {
+              final url = await bind.mainGetApiServer();
+              final h = getHttpHeaders();
+              h['Content-Type'] = 'application/json';
+              final res = await http
+                  .post(Uri.parse('$url/api/uzak/hesap-sil'),
+                      headers: h, body: jsonEncode({'password': sifre.text}))
+                  .timeout(const Duration(seconds: 15));
+              if (res.statusCode != 200) {
+                String m = 'Silinemedi (HTTP ${res.statusCode})';
+                try {
+                  m = (jsonDecode(res.body)['error'] ?? m).toString();
+                } catch (_) {}
+                setD(() {
+                  mesgul = false;
+                  hata = m;
+                });
+                return;
+              }
+              if (ctx.mounted) Navigator.of(ctx).pop();
+              await UzakHesaplar.cikis();
+              showToast('Hesap silindi');
+            } catch (e) {
+              setD(() {
+                mesgul = false;
+                hata = 'Bağlantı hatası, tekrar dene';
+              });
+            }
+          }),
+        ],
+      ),
+    ),
+  );
 }
 
 /// Başlıktaki avatar ▾ düğmesi: hesap değiştir panelini açar.
@@ -458,6 +544,19 @@ class _UzakHesapYonetimiSayfasiState extends State<UzakHesapYonetimiSayfasi> {
                   if (mounted) setState(() {});
                 }),
               ),
+              if (etkin.isNotEmpty) ...[
+                const SizedBox(height: UzakBosluk.s24),
+                Text('Hesabı silmek, hesabı ve bağlı cihaz listesini sunucudan kalıcı olarak kaldırır.',
+                    style: UzakYazi.small(r)),
+                const SizedBox(height: UzakBosluk.s8),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: UzakDugme('Hesabı sil',
+                      ikon: Icons.delete_forever_outlined,
+                      tur: UzakDugmeTur.tehlike,
+                      onPressed: () => uzakMobilHesapSilOnay(context)),
+                ),
+              ],
             ],
           );
         }),
