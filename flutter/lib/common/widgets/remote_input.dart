@@ -166,6 +166,11 @@ class _RawTouchGestureDetectorRegionState
     if (inputModel.shouldIgnoreTouchTap(d.globalPosition)) {
       return;
     }
+    if (_uzakDokunma && !_touchModePanStarted) {
+      // Uzak: web gibi zamanlanmış tık + çift tık birleştirme (çift dokunma tanıyıcısı kapalı, gecikme yok)
+      await _uzak.tikla(d.localPosition);
+      return;
+    }
     if (handleTouch) {
       final isMoved =
           await ffi.cursorModel.move(d.localPosition.dx, d.localPosition.dy);
@@ -579,9 +584,10 @@ class _RawTouchGestureDetectorRegionState
       DoubleTapGestureRecognizer:
           GestureRecognizerFactoryWithHandlers<DoubleTapGestureRecognizer>(
               () => DoubleTapGestureRecognizer(), (instance) {
+        final uzak = _uzakDokunma;
         instance
-          ..onDoubleTapDown = onDoubleTapDown
-          ..onDoubleTap = onDoubleTap;
+          ..onDoubleTapDown = uzak ? null : onDoubleTapDown
+          ..onDoubleTap = uzak ? null : onDoubleTap;
       }),
       LongPressGestureRecognizer:
           GestureRecognizerFactoryWithHandlers<LongPressGestureRecognizer>(

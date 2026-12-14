@@ -797,11 +797,12 @@ class _UzakOturumKatmaniState extends State<UzakOturumKatmani> {
                   top: 14 + mq.padding.top,
                   child: _rozet(),
                 ),
-                if (!menuAcik && _kisayol && !klavyeGorunur && _klavyeIzinli)
+                // Klavye açıkken de görünür: web gibi kısayol çubuğu klavyenin hemen üstünde
+                if (!menuAcik && (_kisayol || klavyeGorunur) && _klavyeIzinli)
                   Positioned(
                     left: 0,
                     right: 0,
-                    bottom: 0,
+                    bottom: mq.viewInsets.bottom,
                     child: _kisayolCubugu(mq),
                   ),
                 if (menuAcik && !yan)
@@ -910,6 +911,12 @@ class _UzakOturumKatmaniState extends State<UzakOturumKatmani> {
   Widget _kisayolCubugu(MediaQueryData mq) {
     final tuslar = <List<Object>>[
       ['Esc', () => _tus('VK_ESCAPE')],
+      ['Tab', () => _tus('VK_TAB')],
+      ['←', () => _tus('VK_LEFT')],
+      ['↑', () => _tus('VK_UP')],
+      ['↓', () => _tus('VK_DOWN')],
+      ['→', () => _tus('VK_RIGHT')],
+      ['Del', () => _tus('VK_DELETE')],
       [_mac ? 'Cmd+C' : 'Ctrl+C', () => _tus('VK_C', ctrl: true)],
       [_mac ? 'Cmd+V' : 'Ctrl+V', () => _tus('VK_V', ctrl: true)],
       ['Alt+Tab', () => _tus('VK_TAB', alt: true)],
@@ -1198,6 +1205,8 @@ class _UzakOturumKatmaniState extends State<UzakOturumKatmani> {
               m.toggleTouchMode();
               bind.mainSetLocalOption(
                   key: kOptionTouchMode, value: m.touchMode ? 'Y' : 'N');
+              bind.mainSetLocalOption(
+                  key: 'uzak-dokunma-kip', value: m.touchMode ? 'Y' : 'N');
               setState(() {});
             },
           ),

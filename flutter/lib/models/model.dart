@@ -1407,7 +1407,10 @@ class FfiModel with ChangeNotifier {
       // 2. The advanced option (custom client) is set.
       //    Then we choose to use the local option.
       final optLocal = bind.mainGetLocalOption(key: kOptionTouchMode);
-      if (optLocal != '') {
+      if (isAndroid || isIOS) {
+        // Uzak: telefonda kendi anahtarı; stok RustDesk'ten kalan 'touch-mode'=N dokunma kipini kapatmasın.
+        _touchMode = bind.mainGetLocalOption(key: 'uzak-dokunma-kip') != 'N';
+      } else if (optLocal != '') {
         _touchMode = optLocal == 'Y';
       } else if (isAndroid || isIOS) {
         // Uzak: telefonda varsayılan dokunma kipi (web istemciyle aynı telefon alışkanlığı).

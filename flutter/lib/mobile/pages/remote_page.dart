@@ -883,7 +883,8 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
               right: uzakMobilOturum ? null : 10,
               child: QualityMonitor(gFFI.qualityMonitorModel),
             ),
-            Obx(() {
+            // Uzak: stok yardım tuşları yerine kendi kısayol çubuğu (klavyenin hemen üstünde)
+            if (!uzakMobilOturum) Obx(() {
               final chatKeyboardRequested =
                   gFFI.chatModel.softKeyboardRequested.value;
               return KeyHelpTools(
@@ -1120,6 +1121,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                 gFFI.ffiModel.toggleTouchMode();
                 final v = gFFI.ffiModel.touchMode ? 'Y' : 'N';
                 bind.mainSetLocalOption(key: kOptionTouchMode, value: v);
+                bind.mainSetLocalOption(key: 'uzak-dokunma-kip', value: v);
               },
               virtualMouseMode: gFFI.ffiModel.virtualMouseMode,
               inputModel: gFFI.inputModel,
