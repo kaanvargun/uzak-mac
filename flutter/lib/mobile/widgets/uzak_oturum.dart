@@ -1,6 +1,7 @@
 // Uzak mobil oturum arayüzü (tasarim/rustdesk-giris.html, oturum() ve baglaniyor(); S1-S12, B1-B2).
 // Yalnız Android/iOS oturum ekranında kullanılır (remote_page.dart, uzakMobilOturum).
 
+import 'uzak_dokunma.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -792,6 +793,8 @@ class _UzakOturumKatmaniState extends State<UzakOturumKatmani> {
                 [ffi.ffiModel, ffi.recordingModel, ffi.qualityMonitorModel]),
             builder: (context, _) => Stack(
               children: [
+                const Positioned.fill(
+                    child: IgnorePointer(child: UzakIsaretKatmani())),
                 Positioned(
                   left: 12 + mq.padding.left,
                   top: 14 + mq.padding.top,

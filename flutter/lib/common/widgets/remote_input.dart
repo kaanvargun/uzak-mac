@@ -13,6 +13,7 @@ import 'package:flutter_hbb/models/input_model.dart';
 
 import './gestures.dart';
 import '../../mobile/widgets/uzak_dokunma.dart';
+import '../../mobile/widgets/uzak_oturum.dart' show uzakMobilOturum;
 
 class RawKeyFocusScope extends StatelessWidget {
   final FocusNode? focusNode;
@@ -122,9 +123,18 @@ class _RawTouchGestureDetectorRegionState
 
   @override
   Widget build(BuildContext context) {
-    return RawGestureDetector(
+    final algilayici = RawGestureDetector(
       child: widget.child,
       gestures: makeGestures(context),
+    );
+    if (!uzakMobilOturum) return algilayici;
+    // Uzak: ham dokunuşlar (üç parmak orta tık, yetim sol tuş, geri bildirim) - olayı tüketmez
+    return Listener(
+      onPointerDown: (e) { if (_uzakDokunma) _uzak.isaretci(e); },
+      onPointerMove: (e) { if (_uzakDokunma) _uzak.isaretci(e); },
+      onPointerUp: (e) { if (_uzakDokunma) _uzak.isaretci(e); },
+      onPointerCancel: (e) { if (_uzakDokunma) _uzak.isaretci(e); },
+      child: algilayici,
     );
   }
 
@@ -487,7 +497,9 @@ class _RawTouchGestureDetectorRegionState
   }
 
   // scale + pan event
+  bool _uzakTpZoom = false;
   onTwoFingerScaleStart(ScaleStartDetails d) {
+    _uzakTpZoom = false;
     _lastTapDownDetails = null;
     if (isNotTouchBasedDevice()) {
       return;
@@ -528,6 +540,16 @@ class _RawTouchGestureDetectorRegionState
       }
     } else {
       // mobile
+      // Uzak touchpad kipi (web): yakınlaştırılmamışken iki parmak sürükleme = kaydırma;
+      // parmaklar açılıp kapanırsa o hareketin sonuna kadar yakınlaştırma.
+      if (uzakMobilOturum && !ffiModel.touchMode && !ffiModel.isPeerMobile) {
+        if ((d.scale - 1).abs() > 0.06) _uzakTpZoom = true;
+        final c = ffi.canvasModel;
+        if (!_uzakTpZoom && c.scale <= c.viewStyle.scale * 1.01) {
+          _uzak.kaydirPiksel(d.focalPointDelta.dy);
+          return;
+        }
+      }
       ffi.canvasModel.updateScale(d.scale / _scale, d.focalPoint);
       _scale = d.scale;
       ffi.canvasModel.panX(d.focalPointDelta.dx);
@@ -538,6 +560,9 @@ class _RawTouchGestureDetectorRegionState
   onTwoFingerScaleEnd(ScaleEndDetails d) async {
     if (isNotTouchBasedDevice()) {
       return;
+    }
+    if (uzakMobilOturum && !ffiModel.touchMode && !_uzakTpZoom) {
+      _uzak.panBitir(d.velocity);
     }
     if ((isDesktop || isWebDesktop)) {
       if (widget.isCamera) return;
