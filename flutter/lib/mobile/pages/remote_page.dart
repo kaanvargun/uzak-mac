@@ -532,6 +532,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         return false;
       },
       child: Scaffold(
+          resizeToAvoidBottomInset: !uzakMobilOturum,
           // workaround for https://github.com/rustdesk/rustdesk/issues/3131
           floatingActionButtonLocation: keyboardIsVisible
               ? FABLocation(FloatingActionButtonLocation.endFloat, 0, -35)
@@ -642,6 +643,8 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
 
   // Tam doldur: görüntü + dokunma bölgesi birlikte uzatılır, üst katmanlar (yardım tuşları, sanal fare) uzatılmaz.
   // Otomatik klavye için dokunuşlar yarı saydam dinleyiciyle izlenir (hareket algılayıcıya karışmaz).
+  double _uzakSonY = 0;
+
   Widget _uzakDokunmaGovdesi() => ValueListenableBuilder<String>(
         valueListenable: _uzakYerlesim,
         builder: (context, yerlesim, _) {
@@ -650,9 +653,23 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
               acik: _uzakKlavyeAcik,
               ac: openKeyboard,
               kapat: _uzakKlavyeKapat);
-          return Listener(
+          final mq = MediaQuery.of(context);
+          final kb = mq.viewInsets.bottom;
+          // Klavye açılınca dokunulan yer (yazı alanı) klavye + kısayol çubuğunun üstünde kalacak kadar yukarı kay.
+          final kayma = kb <= 0
+              ? 0.0
+              : (_uzakSonY + 96 - (mq.size.height - kb)).clamp(0.0, kb).toDouble();
+          return TweenAnimationBuilder<double>(
+            tween: Tween(end: kayma),
+            duration: const Duration(milliseconds: 180),
+            builder: (context, v, cocuk) =>
+                Transform.translate(offset: Offset(0, -v), child: cocuk),
+            child: Listener(
             behavior: HitTestBehavior.translucent,
-            onPointerDown: _uzakOto.basildi,
+            onPointerDown: (e) {
+              if (kb <= 0) _uzakSonY = e.position.dy;
+              _uzakOto.basildi(e);
+            },
             onPointerUp: birak,
             onPointerCancel: birak,
             child: yerlesim == 'doldur'
@@ -670,7 +687,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                     child: getBodyForMobile(),
                     ffi: gFFI,
                   ),
-          );
+          ));
         },
       );
 
