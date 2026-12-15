@@ -76,6 +76,7 @@ class UzakDokunma {
     if (_gezdir) {
       ffi.canvasModel.panX(d.dx);
       ffi.canvasModel.panY(d.dy);
+      uzakSinirla(ffi);
       return;
     }
     kaydirPiksel(d.dy);

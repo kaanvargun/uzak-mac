@@ -13,7 +13,7 @@ import 'package:flutter_hbb/models/input_model.dart';
 
 import './gestures.dart';
 import '../../mobile/widgets/uzak_dokunma.dart';
-import '../../mobile/widgets/uzak_oturum.dart' show uzakMobilOturum;
+import '../../mobile/widgets/uzak_oturum.dart' show uzakMobilOturum, uzakSinirla;
 
 class RawKeyFocusScope extends StatelessWidget {
   final FocusNode? focusNode;
@@ -554,6 +554,7 @@ class _RawTouchGestureDetectorRegionState
       _scale = d.scale;
       ffi.canvasModel.panX(d.focalPointDelta.dx);
       ffi.canvasModel.panY(d.focalPointDelta.dy);
+      if (uzakMobilOturum && !ffiModel.isPeerMobile) uzakSinirla(ffi);
     }
   }
 

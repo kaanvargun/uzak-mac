@@ -143,6 +143,41 @@ void uzakKirpUygula(FFI ffi) {
   c.update((sz.width - dw * s) / 2, (sz.height - dh * s) / 2, s);
 }
 
+/// Telefon fotoğrafı gibi yakınlaştırma (web: tarayıcı pinch-zoom): ekrana sığan boydan küçülmez,
+/// görüntü kenarı ekran kenarından içeri kaymaz (boşluk kalmaz); görüntü ekrandan darsa ortalanır.
+void uzakSinirla(FFI ffi) {
+  final c = ffi.canvasModel;
+  final sz = c.size;
+  final s0 = c.viewStyle.scale;
+  final dw = c.getDisplayWidth().toDouble();
+  final dh = c.getDisplayHeight().toDouble();
+  if (dw <= 0 || dh <= 0 || s0 <= 0 || sz.width <= 0 || sz.height <= 0) {
+    return;
+  }
+  final adj = c.getAdjustY();
+  double v0x = 0, vlx = sz.width, v0y = adj, vly = sz.height;
+  if (uzakYerlesim() == 'doldur') {
+    // görünen alan = UzakUzatma'nın ekrana yaydığı sığdırılmış dikdörtgen
+    vlx = dw * s0;
+    vly = dh * s0;
+    v0x = (sz.width - vlx) / 2;
+    v0y = (sz.height - vly) / 2 + adj;
+  }
+  final s = math.max(c.scale, s0);
+  double eksen(double p, double v0, double vl, double boy) {
+    if (boy <= vl + 0.5) return v0 + (vl - boy) / 2;
+    return p.clamp(v0 + vl - boy, v0).toDouble();
+  }
+
+  final x = eksen(c.x, v0x, vlx, dw * s);
+  final y = eksen(c.y + adj, v0y, vly, dh * s) - adj;
+  if ((x - c.x).abs() > 0.01 ||
+      (y - c.y).abs() > 0.01 ||
+      (s - c.scale).abs() > 1e-6) {
+    c.update(x, y, s);
+  }
+}
+
 Future<void> uzakYerlesimUygula(FFI ffi, String k) async {
   final c = ffi.canvasModel;
   await bind.sessionSetViewStyle(
