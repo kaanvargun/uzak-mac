@@ -820,6 +820,9 @@ class _UzakOturumKatmaniState extends State<UzakOturumKatmani> {
       final yan = mq.size.shortestSide >= 600 &&
           mq.orientation == Orientation.landscape;
       final klavyeGorunur = mq.viewInsets.bottom > 0;
+      // Klavye ekranı küçültmüyor: düğmeler ve menü klavye + kısayol çubuğunun üstünde kalsın.
+      final altBos = klavyeGorunur ? mq.viewInsets.bottom + 50 : 0.0;
+      final gorunen = Size(alan.width, math.max(0.0, alan.height - altBos));
       return ValueListenableBuilder<bool>(
         valueListenable: widget.menuAcik,
         builder: (context, menuAcik, _) {
@@ -843,7 +846,7 @@ class _UzakOturumKatmaniState extends State<UzakOturumKatmani> {
                     bottom: mq.viewInsets.bottom,
                     child: _kisayolCubugu(mq),
                   ),
-                if (menuAcik && !yan)
+                if (menuAcik)
                   Positioned.fill(
                     child: GestureDetector(
                       behavior: HitTestBehavior.opaque,
@@ -851,23 +854,23 @@ class _UzakOturumKatmaniState extends State<UzakOturumKatmani> {
                       child: const SizedBox.expand(),
                     ),
                   ),
-                _yuzenDugmeler(alan, mq, menuAcik && yan),
+                _yuzenDugmeler(gorunen, mq, menuAcik && yan),
                 if (menuAcik)
                   yan
                       ? Positioned(
                           right: 0,
                           top: 0,
-                          bottom: 0,
+                          bottom: mq.viewInsets.bottom,
                           width: 340,
                           child: _menuPanel(mq, yan: true),
                         )
                       : Positioned(
                           left: 0,
                           right: 0,
-                          bottom: 0,
+                          bottom: mq.viewInsets.bottom,
                           child: ConstrainedBox(
                             constraints:
-                                BoxConstraints(maxHeight: alan.height * 0.85),
+                                BoxConstraints(maxHeight: gorunen.height * 0.85),
                             child: _menuPanel(mq, yan: false),
                           ),
                         ),
@@ -948,6 +951,7 @@ class _UzakOturumKatmaniState extends State<UzakOturumKatmani> {
   // S10 kısayol çubuğu
   Widget _kisayolCubugu(MediaQueryData mq) {
     final tuslar = <List<Object>>[
+      if (mq.viewInsets.bottom > 0) ['⌨ Kapat', widget.klavyeAcKapat],
       ['Esc', () => _tus('VK_ESCAPE')],
       ['Tab', () => _tus('VK_TAB')],
       ['←', () => _tus('VK_LEFT')],
@@ -1195,6 +1199,14 @@ class _UzakOturumKatmaniState extends State<UzakOturumKatmani> {
       mainAxisSize: MainAxisSize.min,
       children: [
         if (!yan) const _Tutamak(),
+        Align(
+          alignment: Alignment.centerRight,
+          child: IconButton(
+            tooltip: 'Kapat',
+            icon: Icon(Icons.close_rounded, color: _r.text),
+            onPressed: () => _menu(false),
+          ),
+        ),
         if (hizli.isNotEmpty) ...[
           const _Baslik('HIZLI', ust: 0),
           _Izgara(hizli, ara: 8),

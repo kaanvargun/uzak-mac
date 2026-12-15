@@ -873,7 +873,11 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     );
   }
 
+  // Uzak dokunma kipi (web "dokunma" gibi): parmak doğrudan tıklar, masaüstü imleci çizilmez.
   bool get showCursorPaint =>
+      !(uzakMobilOturum &&
+          gFFI.ffiModel.touchMode &&
+          !gFFI.ffiModel.isPeerMobile) &&
       !gFFI.ffiModel.isPeerAndroid &&
       !gFFI.canvasModel.cursorEmbedded &&
       !gFFI.inputModel.relativeMouseMode.value;
