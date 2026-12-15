@@ -544,15 +544,6 @@ impl Decoder {
                     }
                     valid = h264_vram.is_some();
                 }
-                // Uzak: Android'de önce donanım çözücü (MediaCodec); ffmpeg yazılım çözücüsü telefonda kare düşürüyor.
-                #[cfg(all(feature = "mediacodec", target_os = "android"))]
-                if !valid
-                    && enable_hwcodec_option()
-                    && H264_DECODER_SUPPORT.load(std::sync::atomic::Ordering::SeqCst)
-                {
-                    h264_media_codec = MediaCodecDecoder::new(format);
-                    valid = h264_media_codec.is_some();
-                }
                 #[cfg(feature = "hwcodec")]
                 if !valid {
                     match HwRamDecoder::new(format) {
@@ -578,15 +569,6 @@ impl Decoder {
                         Err(e) => log::error!("create H265 vram decoder failed: {}", e),
                     }
                     valid = h265_vram.is_some();
-                }
-                // Uzak: Android'de önce donanım çözücü (MediaCodec); ffmpeg yazılım çözücüsü telefonda kare düşürüyor.
-                #[cfg(all(feature = "mediacodec", target_os = "android"))]
-                if !valid
-                    && enable_hwcodec_option()
-                    && H265_DECODER_SUPPORT.load(std::sync::atomic::Ordering::SeqCst)
-                {
-                    h265_media_codec = MediaCodecDecoder::new(format);
-                    valid = h265_media_codec.is_some();
                 }
                 #[cfg(feature = "hwcodec")]
                 if !valid {
@@ -688,10 +670,6 @@ impl Decoder {
                 if let Some(decoder) = &mut self.h264_ram {
                     return Decoder::handle_hwram_video_frame(decoder, h264s, rgb, &mut self.i420);
                 }
-                #[cfg(feature = "mediacodec")]
-                if let Some(decoder) = &mut self.h264_media_codec {
-                    return Decoder::handle_mediacodec_video_frame(decoder, h264s, rgb);
-                }
                 Err(anyhow!("don't support h264!"))
             }
             #[cfg(any(feature = "hwcodec", feature = "vram"))]
@@ -705,10 +683,6 @@ impl Decoder {
                 #[cfg(feature = "hwcodec")]
                 if let Some(decoder) = &mut self.h265_ram {
                     return Decoder::handle_hwram_video_frame(decoder, h265s, rgb, &mut self.i420);
-                }
-                #[cfg(feature = "mediacodec")]
-                if let Some(decoder) = &mut self.h265_media_codec {
-                    return Decoder::handle_mediacodec_video_frame(decoder, h265s, rgb);
                 }
                 Err(anyhow!("don't support h265!"))
             }
