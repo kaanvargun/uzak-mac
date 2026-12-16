@@ -35,6 +35,7 @@ const _kOtoKlavye = 'uzak-oto-klavye';
 const _kUydur = 'uzak-uydur';
 const _kKisayol = 'uzak-kisayol';
 const _kYuzen = 'uzak-yuzen';
+const _kKodek = 'uzak-kodek';
 
 String _ayar(String k, String varsayilan) {
   final v = bind.getLocalFlutterOption(k: k);
@@ -65,18 +66,22 @@ Future<void> uzakKaliteUygula(FFI ffi, String k) async {
   await bind.sessionSetCustomFps(sessionId: s, fps: k == 'hiz' ? 30 : 60);
 }
 
-/// Dokunmatikte H264 tercih (web ile aynı); yalnız iki taraf da destekliyorsa ve kullanıcı kodek seçmediyse.
+/// Dokunmatikte H264 tercih (web ile aynı); menüden H265 seçilebilir. Yalnız iki taraf da destekliyorsa
+/// ve kullanıcı stok ayarlardan kodek seçmediyse.
 Future<void> uzakKodekH264(FFI ffi) async {
   final s = ffi.sessionId;
+  final istenen = _ayar(_kKodek, 'h264');
   try {
     final pref =
         await bind.sessionGetOption(sessionId: s, arg: kOptionCodecPreference) ??
             '';
-    if (pref.isNotEmpty && pref != 'auto') return;
+    if (!const ['', 'auto', 'h264', 'h265'].contains(pref)) return;
     final j = jsonDecode(await bind.sessionAlternativeCodecs(sessionId: s));
-    if (j is Map && j['h264'] == true) {
+    if (j is! Map) return;
+    final kodek = j[istenen] == true ? istenen : (j['h264'] == true ? 'h264' : '');
+    if (kodek.isNotEmpty) {
       await bind.sessionPeerOption(
-          sessionId: s, name: kOptionCodecPreference, value: 'h264');
+          sessionId: s, name: kOptionCodecPreference, value: kodek);
       await bind.sessionChangePreferCodec(sessionId: s);
     }
   } catch (e) {
@@ -901,6 +906,7 @@ class _UzakOturumKatmaniState extends State<UzakOturumKatmani> {
             : _r.textFaint;
     final fps = (q.fps ?? '').trim();
     final gecikme = (q.delay ?? '').trim();
+    final kodek = (q.codecFormat ?? '').trim();
     if (widget.izle) return _izleRozeti(ad, renk);
     return GestureDetector(
       onTap: () async {
@@ -918,7 +924,7 @@ class _UzakOturumKatmaniState extends State<UzakOturumKatmani> {
           UzakNokta(renk, boyut: 7),
           const SizedBox(width: 6),
           Text(
-            '$ad · ${fps.isEmpty ? '–' : fps} fps · ${gecikme.isEmpty ? '–' : gecikme} ms',
+            '$ad · ${fps.isEmpty ? '–' : fps} fps · ${gecikme.isEmpty ? '–' : gecikme} ms${kodek.isEmpty ? '' : ' · $kodek'}',
             style: UzakYazi.caption(_r, renk: _r.text).copyWith(
                 fontSize: 11,
                 fontFeatures: const [ui.FontFeature.tabularFigures()]),
@@ -1242,6 +1248,21 @@ class _UzakOturumKatmaniState extends State<UzakOturumKatmani> {
             setState(() {});
           },
         ),
+        if (!widget.izle) ...[
+          const _Baslik('KODEK'),
+          _Segment(
+            secenekler: const [
+              ['h264', 'H.264'],
+              ['h265', 'H.265'],
+            ],
+            secili: _ayar(_kKodek, 'h264'),
+            onSec: (v) {
+              _ayarYaz(_kKodek, v);
+              uzakKodekH264(ffi);
+              setState(() {});
+            },
+          ),
+        ],
         if (_klavyeIzinli && !m.isPeerAndroid) ...[
           const _Baslik('FARE'),
           _Segment(
