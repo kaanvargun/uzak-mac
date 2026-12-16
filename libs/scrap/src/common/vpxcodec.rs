@@ -163,6 +163,12 @@ impl EncoderApi for VpxEncoder {
                         VP9E_SET_TILE_COLUMNS as _,
                         4 as c_int
                     ));
+                    // Uzak: screen-content tuning (VP9E_CONTENT_SCREEN = 1) and cyclic-refresh AQ (3),
+                    // as Chrome Remote Desktop does; best-effort so an older libvpx still opens the encoder.
+                    unsafe {
+                        let _ = vpx_codec_control_(&mut ctx, VP9E_SET_TUNE_CONTENT as _, 1 as c_int);
+                        let _ = vpx_codec_control_(&mut ctx, VP9E_SET_AQ_MODE as _, 3 as c_int);
+                    }
                 } else if config.codec == VpxVideoCodecId::VP8 {
                     // https://github.com/webmproject/libvpx/blob/972149cafeb71d6f08df89e91a0130d6a38c4b15/vpx/vp8cx.h#L172
                     // https://groups.google.com/a/webmproject.org/g/webm-discuss/c/DJhSrmfQ61M
