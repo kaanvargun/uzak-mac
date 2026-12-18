@@ -41,6 +41,56 @@ pub fn baslat() {
     }
     std::thread::spawn(pencere_dongusu);
     std::thread::spawn(denetle_dongusu);
+    std::thread::spawn(tablet_dongusu);
+}
+
+// Uzak: bazı dizüstülerde (Acer Nitro vb.) GPIO "dizüstü/tablet göstergesi" dokunmatik ekran yokken
+// Windows'a tablet duruşu bildiriyor (SM_CONVERTIBLESLATEMODE = 0); kapak kapanıp sanal ekran
+// takılınca Windows tablet düzenine geçiyordu. Uzak bağlantı varken ve PC'de hiç dokunmatik
+// sayısallaştırıcı yokken "dizüstü" duruşuna (ConvertibleSlateMode = 1) geri çekilir.
+fn tablet_dongusu() {
+    use winapi::um::winuser::{
+        GetSystemMetrics, SendMessageTimeoutW, HWND_BROADCAST, SMTO_ABORTIFHUNG, WM_SETTINGCHANGE,
+    };
+    const SM_DIGITIZER: i32 = 94;
+    const SM_CONVERTIBLESLATEMODE: i32 = 0x2003;
+    loop {
+        std::thread::sleep(Duration::from_secs(3));
+        if !uzak_baglanti_var() {
+            continue;
+        }
+        let (dokunmatik, tablet) =
+            unsafe { (GetSystemMetrics(SM_DIGITIZER), GetSystemMetrics(SM_CONVERTIBLESLATEMODE)) };
+        if dokunmatik != 0 || tablet != 0 {
+            continue;
+        }
+        use winreg::{enums::*, RegKey};
+        let yaz = RegKey::predef(HKEY_LOCAL_MACHINE)
+            .open_subkey_with_flags(r"SYSTEM\CurrentControlSet\Control\PriorityControl", KEY_SET_VALUE)
+            .and_then(|k| k.set_value("ConvertibleSlateMode", &1u32));
+        match yaz {
+            Ok(()) => {
+                let ad = genis("ConvertibleSlateMode");
+                let mut sonuc = 0usize;
+                unsafe {
+                    SendMessageTimeoutW(
+                        HWND_BROADCAST,
+                        WM_SETTINGCHANGE,
+                        0,
+                        ad.as_ptr() as LPARAM,
+                        SMTO_ABORTIFHUNG,
+                        2000,
+                        &mut sonuc,
+                    );
+                }
+                log::info!("uzak_kapak: yanlis tablet durusu duzeltildi (ConvertibleSlateMode=1)");
+            }
+            Err(e) => {
+                log::warn!("uzak_kapak: tablet durusu duzeltilemedi: {}", e);
+                std::thread::sleep(Duration::from_secs(60));
+            }
+        }
+    }
 }
 
 fn genis(s: &str) -> Vec<u16> {
