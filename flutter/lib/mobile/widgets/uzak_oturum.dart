@@ -209,6 +209,7 @@ class UzakUzatma extends StatelessWidget {
         builder: (context, cocuk) {
           final c = ffi.canvasModel;
           var m = Matrix4.identity();
+          c.uzakSx = c.uzakSy = 1;
           final s0 = c.viewStyle.scale;
           final dw = c.getDisplayWidth() * s0;
           final dh = c.getDisplayHeight() * s0;
@@ -219,6 +220,8 @@ class UzakUzatma extends StatelessWidget {
               k.maxHeight.isFinite) {
             final ax = (c.size.width - dw) / 2;
             final ay = (c.size.height - dh) / 2 + c.getAdjustY();
+            c.uzakSx = k.maxWidth / dw;
+            c.uzakSy = k.maxHeight / dh;
             m = Matrix4.diagonal3Values(k.maxWidth / dw, k.maxHeight / dh, 1)
               ..translate(-ax, -ay);
           }
@@ -820,7 +823,7 @@ class _UzakOturumKatmaniState extends State<UzakOturumKatmani> {
   Widget build(BuildContext context) {
     return LayoutBuilder(builder: (context, k) {
       final alan = Size(k.maxWidth, k.maxHeight);
-      _alanDegisti(MediaQuery.of(context).size);
+      _alanDegisti(alan);
       final mq = MediaQuery.of(context);
       final yan = mq.size.shortestSide >= 600 &&
           mq.orientation == Orientation.landscape;

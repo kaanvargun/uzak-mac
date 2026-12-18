@@ -1397,7 +1397,7 @@ class FfiModel with ChangeNotifier {
     }
 
     final connType = parent.target?.connType;
-    if (isPeerAndroid) {
+    if (isPeerAndroid || (parent.target?.cursorModel.uzakIzle ?? false)) {
       _touchMode = true;
     } else {
       // `kOptionTouchMode` is originally peer option, but it is moved to local option later.
@@ -2349,7 +2349,18 @@ class CanvasModel with ChangeNotifier {
   static double get bottomToEdge =>
       isDesktop ? windowBorderWidth + kDragToResizeAreaPadding.bottom : 0;
 
+  /// Uzak: görüntü gövdesinin gerçek boyutu (LayoutBuilder'dan). Pencere ölçüsü durum çubuğu gizlenirken,
+  /// Safari'den geçişte pencere büyürken ve SafeArea yüzünden gövdeden farklı olabiliyor; görüntü bazen
+  /// alttan kısık açılıyordu. Biliniyorsa tahmin yerine bu kullanılır.
+  Size? uzakGovde;
+
+  /// Uzak: 'doldur' yerleşiminde ekrandaki ek uzatma (UzakUzatma). Touchpad imleci parmakla aynı hızda
+  /// gitsin diye: iPad 4:3 / PC 16:9'da dikey uzatma yatayla aynı değil.
+  double uzakSx = 1, uzakSy = 1;
+
   Size getSize() {
+    final g = uzakGovde;
+    if (g != null && g.width > 0 && g.height > 0) return g;
     final mediaData = MediaQueryData.fromView(ui.window);
     final size = mediaData.size;
     // If minimized, w or h may be negative here.
@@ -3111,6 +3122,9 @@ class PredefinedCursor {
 }
 
 class CursorModel with ChangeNotifier {
+  /// Uzak: ekran paylaşımı (izle) oturumu. Host bu oturumda fareyi hiç almaz; telefondaki
+  /// imleç de yerinden oynamasın, yalnız host'un bildirdiği konumda çizilsin.
+  bool uzakIzle = false;
   ui.Image? _image;
   final _images = <String, Tuple3<ui.Image, double, double>>{};
   CursorData? _cache;
@@ -3302,6 +3316,7 @@ class CursorModel with ChangeNotifier {
 
   // For touch mode
   Future<bool> move(double x, double y) async {
+    if (uzakIzle) return false;
     if (shouldBlock(x, y)) {
       _lastIsBlocked = true;
       return false;
@@ -3373,6 +3388,7 @@ class CursorModel with ChangeNotifier {
   }
 
   updatePan(Offset delta, Offset localPosition, bool touchMode) async {
+    if (uzakIzle) return;
     if (touchMode) {
       await _handleTouchMode(delta, localPosition);
       return;
@@ -3381,8 +3397,8 @@ class CursorModel with ChangeNotifier {
     double dy = delta.dy;
     if (parent.target?.imageModel.image == null) return;
     final scale = parent.target?.canvasModel.scale ?? 1.0;
-    dx /= scale;
-    dy /= scale;
+    dx /= scale * (parent.target?.canvasModel.uzakSx ?? 1.0);
+    dy /= scale * (parent.target?.canvasModel.uzakSy ?? 1.0);
     final r = getVisibleRect();
     var cx = r.center.dx;
     var cy = r.center.dy;

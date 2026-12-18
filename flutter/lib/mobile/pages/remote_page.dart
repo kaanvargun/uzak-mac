@@ -132,6 +132,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    gFFI.cursorModel.uzakIzle = uzakIzleOturumu(widget.loginMethod);
     gFFI.ffiModel.updateEventListener(sessionId, widget.id);
     gFFI.start(
       widget.id,
@@ -206,6 +207,8 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   Future<void> dispose() async {
     HardwareKeyboard.instance.removeHandler(_handleLocalKeyEvent);
     WidgetsBinding.instance.removeObserver(this);
+    gFFI.canvasModel.uzakGovde = null;
+    gFFI.cursorModel.uzakIzle = false;
     // Close the session up-front. `gFFI.close()` below only calls `sessionClose`
     // after several awaits (canvas save, image update, the `enable_soft_keyboard`
     // platform call), so if the app is backgrounded while this page is disposing,
@@ -645,9 +648,25 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   // Otomatik klavye için dokunuşlar yarı saydam dinleyiciyle izlenir (hareket algılayıcıya karışmaz).
   double _uzakSonY = 0;
 
-  Widget _uzakDokunmaGovdesi() => ValueListenableBuilder<String>(
+  Widget _uzakDokunmaGovdesi() => LayoutBuilder(builder: (context, k) {
+        final govde = Size(k.maxWidth, k.maxHeight);
+        if (gFFI.canvasModel.uzakGovde != govde) {
+          final ilk = gFFI.canvasModel.uzakGovde == null;
+          gFFI.canvasModel.uzakGovde = govde;
+          // Ölçü değişince (durum çubuğu, döndürme, Split View) yerleşimi yeniden kur.
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            gFFI.canvasModel.updateViewStyle();
+            if (!ilk && _uzakYerlesim.value == 'kirp') uzakKirpUygula(gFFI);
+          });
+        }
+        return _uzakGovdeIc();
+      });
+
+  Widget _uzakGovdeIc() => ValueListenableBuilder<String>(
         valueListenable: _uzakYerlesim,
         builder: (context, yerlesim, _) {
+          if (yerlesim != 'doldur') gFFI.canvasModel.uzakSx = gFFI.canvasModel.uzakSy = 1;
           void birak(PointerEvent e) => _uzakOto.birakildi(e,
               ffi: gFFI,
               acik: _uzakKlavyeAcik,
@@ -656,7 +675,9 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
           final mq = MediaQuery.of(context);
           final kb = mq.viewInsets.bottom;
           // Klavye açılınca dokunulan yer (yazı alanı) klavye + kısayol çubuğunun üstünde kalacak kadar yukarı kay.
-          final kayma = kb <= 0
+          // Yalnız yazı klavyesi açıkken: donanım klavyesinin kısayol çubuğu ya da yüzen klavye de
+          // viewInsets verir; o zaman kaymak görüntüyü yukarı itip altta boş şerit bırakıyordu.
+          final kayma = (kb <= 0 || !_uzakKlavyeAcik())
               ? 0.0
               : (_uzakSonY + 96 - (mq.size.height - kb)).clamp(0.0, kb).toDouble();
           return TweenAnimationBuilder<double>(
@@ -877,7 +898,8 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   bool get showCursorPaint =>
       !(uzakMobilOturum &&
           gFFI.ffiModel.touchMode &&
-          !gFFI.ffiModel.isPeerMobile) &&
+          !gFFI.ffiModel.isPeerMobile &&
+          !gFFI.cursorModel.uzakIzle) &&
       !gFFI.ffiModel.isPeerAndroid &&
       !gFFI.canvasModel.cursorEmbedded &&
       !gFFI.inputModel.relativeMouseMode.value;
