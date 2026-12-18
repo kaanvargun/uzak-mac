@@ -893,6 +893,11 @@ class InputModel {
       handleKeyDownEventModifiers(e);
     }
 
+    if (isMobile && peerPlatform != kPeerPlatformAndroid) {
+      final r = _uzakYerelKlavye(e);
+      if (r != null) return r;
+    }
+
     bool isMobileAndMapMode = false;
     if (isMobile) {
       // Do not use map mode if mobile -> Android. Android does not support map mode for now.
@@ -1238,6 +1243,68 @@ class InputModel {
   }
 
   /// Send Key Event
+  // Uzak: kendi klavyem. Donanım klavyesinde harf/işaret tuşunun yeri değil karakteri gider (Almanca
+  // klavyeyle Türkçe PC'ye ö/ß/@/z doğru çıksın). Option/Alt karakter üretmek için bekletilir; karakter
+  // üretmeyen tuşla (Alt+Tab) basılırsa gönderilir. Ctrl/Cmd+harf kısayolu harfin kendisiyle gider.
+  final Map<PhysicalKeyboardKey, int> _uzakYazilan = {}; // 0 = karakter gönderildi, diğer = HID
+  bool _uzakAltBekle = false, _uzakAltGitti = false;
+  int _uzakAltHid = 0xe2;
+
+  KeyEventResult? _uzakYerelKlavye(KeyEvent e) {
+    if (!keyboardPerm || bind.getLocalFlutterOption(k: 'uzak-yerel-klavye') == 'N') {
+      return null;
+    }
+    final hid = e.physicalKey.usbHidUsage;
+    if ((hid >> 16) != 0x7) return null; // yalnız gerçek klavye tuşu (yazılım klavyesi değil)
+    final fiz = e.physicalKey;
+    if (e is KeyUpEvent && _uzakYazilan.containsKey(fiz)) {
+      final h = _uzakYazilan.remove(fiz)!;
+      if (h != 0) newKeyboardMode('', h, false, false);
+      return KeyEventResult.handled;
+    }
+    final altTus = e.logicalKey == LogicalKeyboardKey.altLeft ||
+        e.logicalKey == LogicalKeyboardKey.altRight;
+    if (altTus) {
+      if (e is KeyDownEvent) {
+        _uzakAltBekle = true;
+        _uzakAltGitti = false;
+        _uzakAltHid = hid & 0xFFFF;
+      } else if (e is KeyUpEvent) {
+        _uzakAltBekle = false;
+        if (_uzakAltGitti) {
+          _uzakAltGitti = false;
+          newKeyboardMode('', _uzakAltHid, false, false);
+        }
+      }
+      return KeyEventResult.handled;
+    }
+    if (e is KeyUpEvent) return null;
+    final ch = e.character;
+    final r = ch?.runes.toList() ?? const <int>[];
+    final yazi = r.length == 1 && r.first >= 0x20 && r.first != 0x7f;
+    final kisayol = ctrl || command;
+    final etiket = e.logicalKey.keyLabel.toLowerCase();
+    if (kisayol && RegExp(r'^[a-z]$').hasMatch(etiket)) {
+      final h = 0x04 + etiket.codeUnitAt(0) - 0x61;
+      if (h == (hid & 0xFFFF)) return null;
+      if (e is KeyDownEvent) {
+        newKeyboardMode('', h, true, false);
+        _uzakYazilan[fiz] = h;
+      }
+      return KeyEventResult.handled;
+    }
+    if (yazi && !kisayol) {
+      bind.sessionInputString(sessionId: sessionId, value: ch!);
+      _uzakYazilan[fiz] = 0;
+      return KeyEventResult.handled;
+    }
+    if (_uzakAltBekle && !_uzakAltGitti) {
+      newKeyboardMode('', _uzakAltHid, true, false);
+      _uzakAltGitti = true;
+    }
+    return null;
+  }
+
   void newKeyboardMode(
       String character, int usbHid, bool down, bool iosCapsLock) {
     final lockModes = _buildLockModes(iosCapsLock);

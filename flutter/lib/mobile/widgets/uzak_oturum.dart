@@ -1297,6 +1297,11 @@ class _UzakOturumKatmaniState extends State<UzakOturumKatmani> {
             _ayarYaz(_kOtoKlavye, v ? 'Y' : 'N');
             setState(() {});
           }),
+        if (_klavyeIzinli && !m.isPeerAndroid)
+          _Anahtar('Kendi klavyemle yaz', _ayar('uzak-yerel-klavye', 'Y') == 'Y', (v) {
+            _ayarYaz('uzak-yerel-klavye', v ? 'Y' : 'N');
+            setState(() {});
+          }),
         if (uydurVar)
           _Anahtar('PC çözünürlüğünü uydur', _ayar(_kUydur, 'N') == 'Y', (v) {
             _ayarYaz(_kUydur, v ? 'Y' : 'N');
