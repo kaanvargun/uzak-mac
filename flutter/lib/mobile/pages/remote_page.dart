@@ -209,6 +209,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     gFFI.canvasModel.uzakGovde = null;
     gFFI.cursorModel.uzakIzle = false;
+    gFFI.chatModel.uzakOtoAcildi = false;
     // Close the session up-front. `gFFI.close()` below only calls `sessionClose`
     // after several awaits (canvas save, image update, the `enable_soft_keyboard`
     // platform call), so if the app is backgrounded while this page is disposing,

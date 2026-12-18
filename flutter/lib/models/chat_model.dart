@@ -292,12 +292,21 @@ class ChatModel with ChangeNotifier {
       }
     } else {
       if (key.connId == clientModeID) {
-        if (_isChatOverlayHide()) {
-          await toggleChatOverlay();
+        // Uzak: gelen her mesaj sohbeti klavyesiyle yeniden açıyordu; kullanıcı kapatsa da bir sonraki
+        // mesajda geri geliyordu. Oturumda yalnız ilk mesajda klavyesiz açılır, sonra yalnız simge kalır.
+        if (!uzakOtoAcildi && chatWindowOverlayEntry == null) {
+          uzakOtoAcildi = true;
+          if (chatIconOverlayEntry == null) showChatIconOverlay();
+          showChatWindowOverlay(requestSoftKeyboard: false);
+        } else if (chatIconOverlayEntry == null) {
+          showChatIconOverlay();
         }
       }
     }
   }
+
+  /// Uzak: bu oturumda sohbet bir kez kendiliğinden açıldı mı (remote_page kapanınca sıfırlanır).
+  bool uzakOtoAcildi = false;
 
   toggleCMChatPage(MessageKey key) async {
     if (gFFI.chatModel.currentKey != key) {
