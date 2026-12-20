@@ -112,6 +112,34 @@ jobs:
           name: muziklab-ios
           path: MuzikLab.ipa
 
+      # Simülatörde aç: çökme yok mu, yerel eklentiler (MlCast) kayıtlı mı (JS konsolu stdout'ta). Başarısız olsa da ipa yüklenmiş olur.
+      - name: Simülatörde aç
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator \
+            -destination "generic/platform=iOS Simulator" -derivedDataPath $RUNNER_TEMP/sim CODE_SIGNING_ALLOWED=NO build | tail -5
+          APP=$(find $RUNNER_TEMP/sim/Build/Products -name App.app -path "*iphonesimulator*" | head -1)
+          U=$(xcrun simctl list devices available -j | python3 -c 'import json,sys;d=json.load(sys.stdin)["devices"];print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone")))')
+          xcrun simctl boot $U || true
+          xcrun simctl bootstatus $U -b
+          xcrun simctl install $U "$APP"
+          xcrun simctl launch --terminate-running-process --stdout=$RUNNER_TEMP/app.out --stderr=$RUNNER_TEMP/app.err $U $BUNDLE
+          sleep 40
+          xcrun simctl spawn $U launchctl list | grep -i muziklab || echo "::error::uygulama çalışmıyor (çöktü?)"
+          echo "--- konsol ---"; grep -ai "cast\|error\|not implemented" $RUNNER_TEMP/app.out $RUNNER_TEMP/app.err | head -60 || true
+          xcrun simctl io $U screenshot $RUNNER_TEMP/sim.png || true
+          cp $RUNNER_TEMP/app.out sim-app.out 2>/dev/null; cp $RUNNER_TEMP/sim.png sim.png 2>/dev/null; true
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: muziklab-ios-sim
+          path: |
+            sim.png
+            sim-app.out
+          if-no-files-found: ignore
+
       - name: TestFlight'a yükle
         if: ${{ env.ADHOC != 'true' }}
         run: |
