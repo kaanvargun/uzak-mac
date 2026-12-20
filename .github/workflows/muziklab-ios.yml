@@ -62,6 +62,8 @@ jobs:
           ASC_KEY_PATH="$ANAHTAR" ASC_KEY_ID="$KID" ASC_ISSUER="$ISS" python3 .github/scripts/asc_imza.py kur $BUNDLE $RUNNER_TEMP/imza $TUR MuzikLab PUSH_NOTIFICATIONS
           # ana ekran widget'ı (MlWidgetExtension): kendi paket kimliği + ayrı önekli profil
           ASC_KEY_PATH="$ANAHTAR" ASC_KEY_ID="$KID" ASC_ISSUER="$ISS" python3 .github/scripts/asc_imza.py kur $BUNDLE.widget $RUNNER_TEMP/imza-w $TUR MuzikLabW
+          # Apple Watch uygulaması (MlWatch, Watch/MlWatch.app): kendi paket kimliği + ayrı profil (Ad Hoc'ta hesaptaki kayıtlı saatler de girer)
+          ASC_KEY_PATH="$ANAHTAR" ASC_KEY_ID="$KID" ASC_ISSUER="$ISS" python3 .github/scripts/asc_imza.py kur $BUNDLE.watchkitapp $RUNNER_TEMP/imza-wa $TUR MuzikLabWatch
           python3 -c "import base64,os,re;open(os.environ['RUNNER_TEMP']+'/ortak.p12','wb').write(base64.b64decode(re.sub(r'[^A-Za-z0-9+/=]','',os.environ['P12'])))"
           PAROLA=$(printf %s "$P12_PAROLA" | tr -cd 'A-Za-z0-9_-')
           KC=$RUNNER_TEMP/ml.keychain-db
@@ -77,12 +79,15 @@ jobs:
           cp $RUNNER_TEMP/imza/profil.mobileprovision ~/Library/MobileDevice/Provisioning\ Profiles/$UUID.mobileprovision
           UUIDW=$(python3 -c "import json;print(json.load(open('$RUNNER_TEMP/imza-w/kimlik.json'))['profil_uuid'])")
           cp $RUNNER_TEMP/imza-w/profil.mobileprovision ~/Library/MobileDevice/Provisioning\ Profiles/$UUIDW.mobileprovision
+          UUIDWA=$(python3 -c "import json;print(json.load(open('$RUNNER_TEMP/imza-wa/kimlik.json'))['profil_uuid'])")
+          cp $RUNNER_TEMP/imza-wa/profil.mobileprovision ~/Library/MobileDevice/Provisioning\ Profiles/$UUIDWA.mobileprovision
 
       - name: Arşiv (otomatik imza; Uzak'ta çalışan yol)
         run: |
           PROFIL=$(python3 -c "import json;print(json.load(open('$RUNNER_TEMP/imza/kimlik.json'))['profil_ad'])")
           echo "PROFIL=$PROFIL" >> $GITHUB_ENV
           echo "PROFILW=$(python3 -c "import json;print(json.load(open('$RUNNER_TEMP/imza-w/kimlik.json'))['profil_ad'])")" >> $GITHUB_ENV
+          echo "PROFILWA=$(python3 -c "import json;print(json.load(open('$RUNNER_TEMP/imza-wa/kimlik.json'))['profil_ad'])")" >> $GITHUB_ENV
           set -o pipefail
           xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
             -archivePath $RUNNER_TEMP/MuzikLab.xcarchive -destination generic/platform=iOS archive \
@@ -104,7 +109,7 @@ jobs:
             <key>teamID</key><string>$TAKIM</string>
             <key>signingStyle</key><string>manual</string>
             <key>signingCertificate</key><string>Apple Distribution</string>
-            <key>provisioningProfiles</key><dict><key>$BUNDLE</key><string>$PROFIL</string><key>$BUNDLE.widget</key><string>$PROFILW</string></dict>
+            <key>provisioningProfiles</key><dict><key>$BUNDLE</key><string>$PROFIL</string><key>$BUNDLE.widget</key><string>$PROFILW</string><key>$BUNDLE.watchkitapp</key><string>$PROFILWA</string></dict>
             <key>uploadSymbols</key><false/>
           </dict></plist>
           EOF
@@ -126,6 +131,12 @@ jobs:
             /usr/libexec/PlistBuddy -c "Print :Name" -c "Print :Entitlements" profil.plist
             grep -q "net.vargun.muziklab.paylas" yetki.plist || { echo "::error::$b ortak anahtarlık grubu yok"; exit 1; }
           done
+          SAAT=$APP/Watch/MlWatch.app
+          test -d "$SAAT" || { echo "::error::Apple Watch uygulaması IPA'da yok"; exit 1; }
+          echo "=== $SAAT"; /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" -c "Print :WKCompanionAppBundleIdentifier" -c "Print :CFBundleVersion" "$SAAT/Info.plist"
+          lipo -info "$SAAT/MlWatch" || true
+          security cms -D -i "$SAAT/embedded.mobileprovision" > profil-saat.plist && /usr/libexec/PlistBuddy -c "Print :Name" profil-saat.plist
+          codesign -d --entitlements :- "$SAAT" 2>/dev/null | grep -q "net.vargun.muziklab.watchkitapp" || { echo "::error::saat uygulaması yanlış imzalı"; exit 1; }
           codesign -d --entitlements :- "$APP" 2>/dev/null | grep -q aps-environment || { echo "::error::aps-environment (push) yok"; exit 1; }
           codesign --verify --deep --strict "$APP" && echo "imza doğrulandı"
 
@@ -139,7 +150,7 @@ jobs:
         continue-on-error: true
         run: |
           set -o pipefail
-          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator \
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \
             -destination "generic/platform=iOS Simulator" -derivedDataPath $RUNNER_TEMP/sim CODE_SIGNING_ALLOWED=NO build | tail -5
           APP=$(find $RUNNER_TEMP/sim/Build/Products -name App.app -path "*iphonesimulator*" | head -1)
           U=$(xcrun simctl list devices available -j | python3 -c 'import json,sys;d=json.load(sys.stdin)["devices"];print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone")))')
@@ -153,6 +164,23 @@ jobs:
           xcrun simctl io $U screenshot $RUNNER_TEMP/sim.png || true
           cp $RUNNER_TEMP/app.out sim-app.out 2>/dev/null; cp $RUNNER_TEMP/sim.png sim.png 2>/dev/null; true
 
+      # Apple Watch simülatöründe saat uygulamasını aç: çökme yok mu, arayüz çiziliyor mu (ekran görüntüsü saat-sim.png)
+      - name: Saat simülatöründe aç
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/App/App.xcodeproj -target MlWatch -configuration Debug -sdk watchsimulator \
+            SYMROOT=$RUNNER_TEMP/wsym CODE_SIGNING_ALLOWED=NO build | tail -5
+          WAPP=$(find $RUNNER_TEMP/wsym -name MlWatch.app -path "*watchsimulator*" | head -1)
+          W=$(xcrun simctl list devices available -j | python3 -c 'import json,sys;d=json.load(sys.stdin)["devices"];print(next(x["udid"] for k,v in d.items() if "watchOS" in k for x in v))')
+          xcrun simctl boot $W || true
+          xcrun simctl bootstatus $W -b
+          xcrun simctl install $W "$WAPP"
+          xcrun simctl launch $W $BUNDLE.watchkitapp
+          sleep 15
+          xcrun simctl spawn $W launchctl list | grep -i watchkitapp || echo "::error::saat uygulaması çalışmıyor (çöktü?)"
+          xcrun simctl io $W screenshot saat-sim.png || true
+
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
         with:
@@ -160,6 +188,7 @@ jobs:
           path: |
             sim.png
             sim-app.out
+            saat-sim.png
           if-no-files-found: ignore
 
       - name: TestFlight'a yükle
@@ -173,6 +202,7 @@ jobs:
         if: always()
         run: |
           [ -f "$ANAHTAR" ] && ASC_KEY_PATH="$ANAHTAR" ASC_KEY_ID="$KID" ASC_ISSUER="$ISS" python3 .github/scripts/asc_imza.py sil $RUNNER_TEMP/imza || true
+          [ -f "$ANAHTAR" ] && [ -d $RUNNER_TEMP/imza-wa ] && ASC_KEY_PATH="$ANAHTAR" ASC_KEY_ID="$KID" ASC_ISSUER="$ISS" python3 .github/scripts/asc_imza.py sil $RUNNER_TEMP/imza-wa || true
           [ -f "$ANAHTAR" ] && [ -d $RUNNER_TEMP/imza-w ] && ASC_KEY_PATH="$ANAHTAR" ASC_KEY_ID="$KID" ASC_ISSUER="$ISS" python3 .github/scripts/asc_imza.py sil $RUNNER_TEMP/imza-w || true
           rm -f $RUNNER_TEMP/asc.p8 ~/.appstoreconnect/private_keys/AuthKey_*.p8
           security delete-keychain $RUNNER_TEMP/ml.keychain-db 2>/dev/null || true
