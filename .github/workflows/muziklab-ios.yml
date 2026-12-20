@@ -59,7 +59,9 @@ jobs:
         run: |
           [ -n "$P12" ] || { echo "::error::ORTAK_P12_BASE64 yok (ios-ci\secret-yukle.ps1)"; exit 1; }
           TUR=$([ "$ADHOC" = "true" ] && echo IOS_APP_ADHOC || echo IOS_APP_STORE)
-          ASC_KEY_PATH="$ANAHTAR" ASC_KEY_ID="$KID" ASC_ISSUER="$ISS" python3 .github/scripts/asc_imza.py kur $BUNDLE $RUNNER_TEMP/imza $TUR MuzikLab
+          ASC_KEY_PATH="$ANAHTAR" ASC_KEY_ID="$KID" ASC_ISSUER="$ISS" python3 .github/scripts/asc_imza.py kur $BUNDLE $RUNNER_TEMP/imza $TUR MuzikLab PUSH_NOTIFICATIONS
+          # ana ekran widget'ı (MlWidgetExtension): kendi paket kimliği + ayrı önekli profil
+          ASC_KEY_PATH="$ANAHTAR" ASC_KEY_ID="$KID" ASC_ISSUER="$ISS" python3 .github/scripts/asc_imza.py kur $BUNDLE.widget $RUNNER_TEMP/imza-w $TUR MuzikLabW
           python3 -c "import base64,os,re;open(os.environ['RUNNER_TEMP']+'/ortak.p12','wb').write(base64.b64decode(re.sub(r'[^A-Za-z0-9+/=]','',os.environ['P12'])))"
           PAROLA=$(printf %s "$P12_PAROLA" | tr -cd 'A-Za-z0-9_-')
           KC=$RUNNER_TEMP/ml.keychain-db
@@ -73,11 +75,14 @@ jobs:
           UUID=$(python3 -c "import json;print(json.load(open('$RUNNER_TEMP/imza/kimlik.json'))['profil_uuid'])")
           mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
           cp $RUNNER_TEMP/imza/profil.mobileprovision ~/Library/MobileDevice/Provisioning\ Profiles/$UUID.mobileprovision
+          UUIDW=$(python3 -c "import json;print(json.load(open('$RUNNER_TEMP/imza-w/kimlik.json'))['profil_uuid'])")
+          cp $RUNNER_TEMP/imza-w/profil.mobileprovision ~/Library/MobileDevice/Provisioning\ Profiles/$UUIDW.mobileprovision
 
       - name: Arşiv (otomatik imza; Uzak'ta çalışan yol)
         run: |
           PROFIL=$(python3 -c "import json;print(json.load(open('$RUNNER_TEMP/imza/kimlik.json'))['profil_ad'])")
           echo "PROFIL=$PROFIL" >> $GITHUB_ENV
+          echo "PROFILW=$(python3 -c "import json;print(json.load(open('$RUNNER_TEMP/imza-w/kimlik.json'))['profil_ad'])")" >> $GITHUB_ENV
           set -o pipefail
           xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
             -archivePath $RUNNER_TEMP/MuzikLab.xcarchive -destination generic/platform=iOS archive \
@@ -99,13 +104,30 @@ jobs:
             <key>teamID</key><string>$TAKIM</string>
             <key>signingStyle</key><string>manual</string>
             <key>signingCertificate</key><string>Apple Distribution</string>
-            <key>provisioningProfiles</key><dict><key>$BUNDLE</key><string>$PROFIL</string></dict>
+            <key>provisioningProfiles</key><dict><key>$BUNDLE</key><string>$PROFIL</string><key>$BUNDLE.widget</key><string>$PROFILW</string></dict>
             <key>uploadSymbols</key><false/>
           </dict></plist>
           EOF
           xcodebuild -exportArchive -archivePath $RUNNER_TEMP/MuzikLab.xcarchive -exportPath $RUNNER_TEMP/ihrac \
             -exportOptionsPlist $RUNNER_TEMP/ihrac.plist | tail -40
           cp $RUNNER_TEMP/ihrac/*.ipa MuzikLab.ipa
+
+      # IPA denetimi: widget eklentisi içeride mi, imza yetkileri (push, ortak anahtarlık) ve gömülü profiller doğru mu
+      - name: IPA denetimi
+        run: |
+          rm -rf $RUNNER_TEMP/kontrol; mkdir -p $RUNNER_TEMP/kontrol; cd $RUNNER_TEMP/kontrol
+          unzip -q $GITHUB_WORKSPACE/MuzikLab.ipa
+          APP=Payload/App.app; EK=$APP/PlugIns/MlWidgetExtension.appex
+          ls $APP/PlugIns
+          test -d "$EK" || { echo "::error::widget eklentisi IPA'da yok"; exit 1; }
+          for b in "$APP" "$EK"; do
+            echo "=== $b yetkiler"; codesign -d --entitlements :- "$b" 2>/dev/null | tee yetki.plist
+            echo "=== $b profil"; security cms -D -i "$b/embedded.mobileprovision" > profil.plist
+            /usr/libexec/PlistBuddy -c "Print :Name" -c "Print :Entitlements" profil.plist
+            grep -q "net.vargun.muziklab.paylas" yetki.plist || { echo "::error::$b ortak anahtarlık grubu yok"; exit 1; }
+          done
+          codesign -d --entitlements :- "$APP" 2>/dev/null | grep -q aps-environment || { echo "::error::aps-environment (push) yok"; exit 1; }
+          codesign --verify --deep --strict "$APP" && echo "imza doğrulandı"
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -127,7 +149,7 @@ jobs:
           xcrun simctl launch --terminate-running-process --stdout=$RUNNER_TEMP/app.out --stderr=$RUNNER_TEMP/app.err $U $BUNDLE
           sleep 40
           xcrun simctl spawn $U launchctl list | grep -i muziklab || echo "::error::uygulama çalışmıyor (çöktü?)"
-          echo "--- konsol ---"; grep -ai "cast\|error\|not implemented" $RUNNER_TEMP/app.out $RUNNER_TEMP/app.err | head -60 || true
+          echo "--- konsol ---"; grep -ai "cast\|mlios\|widget\|error\|not implemented" $RUNNER_TEMP/app.out $RUNNER_TEMP/app.err | head -60 || true
           xcrun simctl io $U screenshot $RUNNER_TEMP/sim.png || true
           cp $RUNNER_TEMP/app.out sim-app.out 2>/dev/null; cp $RUNNER_TEMP/sim.png sim.png 2>/dev/null; true
 
@@ -151,5 +173,6 @@ jobs:
         if: always()
         run: |
           [ -f "$ANAHTAR" ] && ASC_KEY_PATH="$ANAHTAR" ASC_KEY_ID="$KID" ASC_ISSUER="$ISS" python3 .github/scripts/asc_imza.py sil $RUNNER_TEMP/imza || true
+          [ -f "$ANAHTAR" ] && [ -d $RUNNER_TEMP/imza-w ] && ASC_KEY_PATH="$ANAHTAR" ASC_KEY_ID="$KID" ASC_ISSUER="$ISS" python3 .github/scripts/asc_imza.py sil $RUNNER_TEMP/imza-w || true
           rm -f $RUNNER_TEMP/asc.p8 ~/.appstoreconnect/private_keys/AuthKey_*.p8
           security delete-keychain $RUNNER_TEMP/ml.keychain-db 2>/dev/null || true
