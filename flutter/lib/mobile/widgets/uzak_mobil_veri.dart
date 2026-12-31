@@ -3,7 +3,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/desktop/widgets/uzak_hesap.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
@@ -49,8 +49,13 @@ class UzakMobilVeri extends ChangeNotifier {
     _kullanan++;
     if (_kullanan > 1) return;
     yenile();
-    _zamanlayici =
-        Timer.periodic(const Duration(seconds: 15), (_) => yenile());
+    _zamanlayici = Timer.periodic(const Duration(seconds: 15), (_) {
+      // Arka planda yoklama yok: Android orada ağı kesiyor, istekler yalnız pil ve günlük harcıyordu
+      final durum = WidgetsBinding.instance.lifecycleState;
+      if (durum == AppLifecycleState.paused ||
+          durum == AppLifecycleState.hidden) return;
+      yenile();
+    });
     _hesapIzleyici = ever(gFFI.userModel.userName, (_) {
       yuklendi = false;
       liste = [];

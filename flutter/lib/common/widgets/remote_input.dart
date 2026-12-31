@@ -628,15 +628,20 @@ class _RawTouchGestureDetectorRegionState
       HoldTapMoveGestureRecognizer:
           GestureRecognizerFactoryWithHandlers<HoldTapMoveGestureRecognizer>(
               () => HoldTapMoveGestureRecognizer(),
-              (instance) => instance
-                ..onHoldDragStart = onHoldDragStart
-                ..onHoldDragUpdate = onHoldDragUpdate
-                ..onHoldDragCancel = onHoldDragCancel
-                ..onHoldDragEnd = onHoldDragEnd),
+              (instance) {
+        // Uzak: bu tanıyıcı iki hızlı dokunuşu "dokun, tut, sürükle" sayıp yutuyordu
+        final uzak = _uzakDokunma;
+        instance
+          ..onHoldDragStart = uzak ? null : onHoldDragStart
+          ..onHoldDragUpdate = uzak ? null : onHoldDragUpdate
+          ..onHoldDragCancel = uzak ? null : onHoldDragCancel
+          ..onHoldDragEnd = uzak ? null : onHoldDragEnd;
+      }),
       DoubleFinerTapGestureRecognizer:
           GestureRecognizerFactoryWithHandlers<DoubleFinerTapGestureRecognizer>(
               () => DoubleFinerTapGestureRecognizer(), (instance) {
         instance
+          ..uzakBirlikte = _uzakDokunma
           ..onDoubleFinerTap = onDoubleFinerTap
           ..onDoubleFinerTapDown = onDoubleFinerTapDown;
       }),

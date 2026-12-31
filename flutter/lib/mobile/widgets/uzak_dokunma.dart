@@ -1,6 +1,6 @@
 // Uzak (Android/iOS) dokunma kipi: web istemcideki (uzak.js dokunmaOlaylari) telefon alışkanlığı.
 // Tek dokunma = sol tık (stok), iki parmak dokunma = sağ tık, tek parmak sürükleme = kaydırma
-// (bırakınca kayarak durur), uzun bas + sürükle = sol tuş basılı (seç/taşı), iki parmak = yakınlaştır/gezdir
+// (bırakınca kayarak durur), uzun bas + bırak = çift tık, uzun bas + sürükle = sol tuş basılı (seç/taşı), iki parmak = yakınlaştır/gezdir
 // (stok), yakınlaştırılmışken tek parmak sürükleme = görüntüyü gezdir.
 import 'dart:async';
 import 'dart:math' as math;
@@ -23,6 +23,15 @@ class UzakDokunma {
 
   bool _gezdir = false;
   bool _basili = false;
+  bool _bekleyen = false; // uzun basıldı, parmak henüz oynamadı
+  Offset _basYer = Offset.zero;
+
+  // Fare işleri sırayla gider: hızlı ikinci dokunuşun bas/bırak'ı ilkininkine karışmasın.
+  Future<void> _sira = Future.value();
+  Future<void> _siraya(Future<void> Function() f) =>
+      _sira = _sira.then((_) => f()).catchError((e) {
+        debugPrint('Uzak dokunma: $e');
+      });
 
   // Kaydırma (web kaydirici ile aynı): parmak yolu PC pikseline çevrilir, trackpad (piksel) olarak
   // kare başına bir mesajla gider; Windows'ta 120 = bir çentik, 1.2 çarpanı ≈ parmakla birebir.
@@ -152,10 +161,16 @@ class UzakDokunma {
       _sonTikYer = p;
     }
     _sonTikT = t;
-    if (!await ffi.cursorModel.move(p.dx, p.dy)) return;
-    tikIsareti();
-    await Future.delayed(const Duration(milliseconds: 35));
-    await ffi.cursorModel.move(p.dx, p.dy);
+    await _siraya(() async {
+      if (!await ffi.cursorModel.move(p.dx, p.dy)) return;
+      tikIsareti();
+      await Future.delayed(const Duration(milliseconds: 35));
+      await ffi.cursorModel.move(p.dx, p.dy);
+      await _solTik();
+    });
+  }
+
+  Future<void> _solTik() async {
     await ffi.inputModel.sendMouse('down', MouseButtons.left);
     await Future.delayed(const Duration(milliseconds: 45));
     await ffi.inputModel.sendMouse('up', MouseButtons.left);
@@ -163,24 +178,45 @@ class UzakDokunma {
 
   Future<void> uzunBas(Offset p) async {
     dur();
-    if (!await ffi.cursorModel.move(p.dx, p.dy)) return;
-    await ffi.inputModel.sendMouse('down', MouseButtons.left);
-    _basili = true;
-    HapticFeedback.mediumImpact();
-    uzakIsaret.value = UzakIsaret(_sonGlobal, UzakIsaretTur.basili);
+    await _siraya(() async {
+      if (!await ffi.cursorModel.move(p.dx, p.dy)) return;
+      _basYer = p;
+      _bekleyen = true;
+      HapticFeedback.mediumImpact();
+      uzakIsaret.value = UzakIsaret(_sonGlobal, UzakIsaretTur.basili);
+    });
   }
 
-  Future<void> uzunTasi(Offset p) async {
-    if (!_basili) return;
-    await ffi.cursorModel.move(p.dx, p.dy);
-    uzakIsaret.value = UzakIsaret(_sonGlobal, UzakIsaretTur.basili);
-  }
+  // Sol tuş ancak parmak oynayınca basılır: oynamadan bırakılırsa çift tık olacak.
+  Future<void> uzunTasi(Offset p) => _siraya(() async {
+        if (_bekleyen) {
+          if ((p - _basYer).distance < 8) return;
+          _bekleyen = false;
+          _basili = true;
+          await ffi.inputModel.sendMouse('down', MouseButtons.left);
+        }
+        if (!_basili) return;
+        await ffi.cursorModel.move(p.dx, p.dy);
+        uzakIsaret.value = UzakIsaret(_sonGlobal, UzakIsaretTur.basili);
+      });
 
-  Future<void> uzunBirak() async {
-    if (!_basili) return;
+  Future<void> uzunBirak() => _siraya(() async {
+        final cift = _bekleyen;
+        if (!cift && !_basili) return;
+        _uzunSifirla();
+        if (cift) {
+          await _solTik();
+          await Future.delayed(const Duration(milliseconds: 60));
+          await _solTik();
+        } else {
+          await ffi.inputModel.sendMouse('up', MouseButtons.left);
+        }
+      });
+
+  void _uzunSifirla() {
+    _bekleyen = false;
     _basili = false;
     if (uzakIsaret.value?.tur == UzakIsaretTur.basili) uzakIsaret.value = null;
-    await ffi.inputModel.sendMouse('up', MouseButtons.left);
   }
 
   Future<void> sagTik(Offset p) async {
@@ -246,9 +282,11 @@ class UzakDokunma {
         }();
       }
       // parmak kalktı ama sol tuş basılı kaldıysa (hareket sonu gelmedi) 150 ms sonra bırak
-      if (_basili) {
+      if (_basili || _bekleyen) {
         Timer(const Duration(milliseconds: 150), () {
-          if (_parmak.isEmpty) uzunBirak();
+          if (_parmak.isNotEmpty) return;
+          if (_bekleyen) _uzunSifirla(); // iptal: çift tık gönderme
+          uzunBirak();
         });
       }
     }

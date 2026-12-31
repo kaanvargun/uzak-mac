@@ -1033,6 +1033,11 @@ impl Connection {
                     if let Some(res) = res {
                         match res {
                             Err(err) => {
+                                if err.kind() == std::io::ErrorKind::ConnectionReset
+                                    && started.elapsed() < crate::rendezvous_mediator::UZAK_ERKEN_KOPMA
+                                {
+                                    crate::rendezvous_mediator::uzak_kopma_yaz(addr.ip(), std::time::Instant::now());
+                                }
                                 conn.on_close(&err.to_string(), true).await;
                                 break;
                             },

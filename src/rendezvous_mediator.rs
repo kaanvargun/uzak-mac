@@ -1,7 +1,7 @@
 use std::{
     collections::{hash_map::RandomState, HashMap, VecDeque},
     hash::BuildHasher,
-    net::SocketAddr,
+    net::{IpAddr, SocketAddr},
     sync::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
         Arc, RwLock,
@@ -76,6 +76,33 @@ fn is_reported_relay(relay_server: &str, now: Instant) -> bool {
     REPORTED_RELAYS.lock().unwrap().iter().any(|(r, at)| {
         *r == relay_server && now.saturating_duration_since(*at) < REPORTED_RELAY_TTL
     })
+}
+
+// Uzak: some mobile carriers reset a punched TCP connection a few seconds after it opens, and the
+// controller then keeps punching into the same path. An address seen doing that is relayed for a
+// while instead; from the relay our own WebRTC upgrade still finds a direct way.
+static UZAK_KOPAN: std::sync::Mutex<VecDeque<(IpAddr, Instant)>> =
+    std::sync::Mutex::new(VecDeque::new());
+const UZAK_KOPAN_EN_COK: usize = 32;
+const UZAK_KOPAN_TTL: Duration = Duration::from_secs(2 * 3600);
+pub const UZAK_ERKEN_KOPMA: Duration = Duration::from_secs(8);
+
+pub fn uzak_kopma_yaz(ip: IpAddr, now: Instant) {
+    let mut kopan = UZAK_KOPAN.lock().unwrap();
+    kopan.retain(|(k, at)| *k != ip && now.saturating_duration_since(*at) < UZAK_KOPAN_TTL);
+    if kopan.len() >= UZAK_KOPAN_EN_COK {
+        kopan.pop_front();
+    }
+    kopan.push_back((ip, now));
+    log::info!("uzak: {ip} was reset right after connecting, relaying it for a while");
+}
+
+fn uzak_kopan_mi(ip: IpAddr, now: Instant) -> bool {
+    UZAK_KOPAN
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|(k, at)| *k == ip && now.saturating_duration_since(*at) < UZAK_KOPAN_TTL)
 }
 
 lazy_static::lazy_static! {
@@ -1137,6 +1164,7 @@ impl RendezvousMediator {
         let relay_v4 = ph.nat_type.enum_value() == Ok(NatType::SYMMETRIC)
             || Config::get_nat_type() == NatType::SYMMETRIC as i32
             || relay
+            || uzak_kopan_mi(peer_addr.ip(), Instant::now())
             || (config::is_disable_tcp_listen() && ph.udp_port <= 0);
         let punch_udp = !relay_v4 && ph.udp_port > 0;
         let punch_tcp = !relay_v4 && ph.udp_port <= 0 && ph.webrtc_sdp_offer.is_empty();
@@ -1780,12 +1808,24 @@ impl Drop for CheckIfResendPk {
 #[cfg(test)]
 mod tests {
     use super::{
-        connection_meta, mpsc, tokio, wait_for_retry, AnswererSlot, Duration, IceRoute,
-        Instant, IntoTargetAddr, Ordering, PunchHoleSent, RendezvousMediator, RendezvousMessage,
-        CONNECT_TIMEOUT, MANUAL_RESTARTED, MANUAL_RESTART_NOTIFY, MAX_WEBRTC_ANSWERERS,
-        SHOULD_EXIT, TCP_PUNCHES, UDP_PUNCHES,
+        connection_meta, mpsc, tokio, uzak_kopan_mi, uzak_kopma_yaz, wait_for_retry, AnswererSlot,
+        Duration, IceRoute, Instant, IntoTargetAddr, IpAddr, Ordering, PunchHoleSent,
+        RendezvousMediator, RendezvousMessage, CONNECT_TIMEOUT, MANUAL_RESTARTED,
+        MANUAL_RESTART_NOTIFY, MAX_WEBRTC_ANSWERERS, SHOULD_EXIT, TCP_PUNCHES, UDP_PUNCHES,
+        UZAK_KOPAN_TTL,
     };
     use hbb_common::protobuf::Message as _;
+
+    #[test]
+    fn uzak_reset_address_is_relayed_until_the_ttl() {
+        let ip: IpAddr = "203.0.113.7".parse().unwrap();
+        let now = Instant::now();
+        assert!(!uzak_kopan_mi(ip, now));
+        uzak_kopma_yaz(ip, now);
+        assert!(uzak_kopan_mi(ip, now));
+        assert!(!uzak_kopan_mi("203.0.113.8".parse().unwrap(), now));
+        assert!(!uzak_kopan_mi(ip, now + UZAK_KOPAN_TTL));
+    }
 
     #[tokio::test]
     async fn manual_restart_interrupts_retry_wait() {

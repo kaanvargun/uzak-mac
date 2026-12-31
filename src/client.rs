@@ -1476,7 +1476,13 @@ impl Client {
         // Each attempt carries whether its path is direct (4th field). TCP/UDP/IPv6 punch are
         // always direct; WebRTC is direct only when ICE nominated a non-TURN pair.
         let mut direct_futures = Vec::new();
-        if allow_tcp_punch {
+        // Uzak: some mobile carriers reset a punched TCP connection after a few seconds, so phones
+        // and tablets start on the relay, which `uzak_p2p` then upgrades. Same-LAN stays direct.
+        let uzak_aktarma = cfg!(any(target_os = "android", target_os = "ios"))
+            && !is_local
+            && !relay_server.is_empty()
+            && uzak_p2p::acik();
+        if allow_tcp_punch && !uzak_aktarma {
             let fut = connect_tcp_local(peer, Some(local_addr), connect_timeout);
             direct_futures.push(
                 async move {

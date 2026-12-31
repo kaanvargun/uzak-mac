@@ -474,6 +474,10 @@ class DoubleFinerTapGestureRecognizer extends GestureRecognizer {
   GestureTapDownCallback? onDoubleFinerTap;
   GestureTapCancelCallback? onDoubleFinerTapCancel;
 
+  /// Uzak: both fingers must be down together. Otherwise two quick one-finger taps count as a
+  /// two-finger tap, and every single tap waits for [kDoubleTapTimeout].
+  bool uzakBirlikte = false;
+
   Timer? _firstTapTimer;
   _TapTracker? _firstTap;
 
@@ -544,6 +548,12 @@ class DoubleFinerTapGestureRecognizer extends GestureRecognizer {
     final _TapTracker tracker = _trackers[event.pointer]!;
     if (event is PointerUpEvent) {
       debugPrint("PointerUpEvent");
+      if (uzakBirlikte && _trackers.length == 1) {
+        _isStart = false;
+        _upTap.clear();
+        _reset();
+        return;
+      }
       _upTap.add(tracker.pointer);
     } else if (event is PointerMoveEvent) {
       if (!tracker.isWithinGlobalTolerance(event, kDoubleTapTouchSlop)) {

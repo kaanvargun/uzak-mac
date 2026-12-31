@@ -1034,7 +1034,36 @@ class FfiModel with ChangeNotifier {
         }
       }
     }
+    if (isMobile && _uzakAgHatasi(type, title, text) && _pi.isSet.isTrue) {
+      _offlineReconnectStartTime ??= DateTime.now();
+      return DateTime.now().difference(_offlineReconnectStartTime!) <
+          const Duration(minutes: 3);
+    }
     return false;
+  }
+
+  /// Uzak: the phone itself has no network for a moment (tunnel, Wi-Fi to mobile data, app in the
+  /// background), so the core gives up at once although the session can come back.
+  bool _uzakAgHatasi(String type, String title, String text) =>
+      type == 'error' &&
+      title == 'Connection Error' &&
+      (text.contains('failed to lookup address') ||
+          text.contains('Failed to connect via'));
+
+  /// Uzak: Android cuts the network of an app in the background, so retrying there only uses up
+  /// the attempts. Wait for the user to come back.
+  void _uzakYenidenBaglan(
+      OverlayDialogManager dialogManager, SessionID sessionId) {
+    final durum = WidgetsBinding.instance.lifecycleState;
+    if (durum == AppLifecycleState.paused ||
+        durum == AppLifecycleState.hidden) {
+      _offlineReconnectStartTime = null;
+      _reconnects = 1;
+      _timer = Timer(const Duration(seconds: 1),
+          () => _uzakYenidenBaglan(dialogManager, sessionId));
+      return;
+    }
+    reconnect(dialogManager, sessionId, false);
   }
 
   handleToast(Map<String, dynamic> evt, SessionID sessionId, String peerId) {
@@ -1100,10 +1129,15 @@ class FfiModel with ChangeNotifier {
     }
     _timer?.cancel();
     if (hasRetry) {
+      final uzakAg = isMobile && _uzakAgHatasi(type, title, text);
       _timer = Timer(Duration(seconds: _reconnects), () {
-        reconnect(dialogManager, sessionId, false);
+        if (uzakAg) {
+          _uzakYenidenBaglan(dialogManager, sessionId);
+        } else {
+          reconnect(dialogManager, sessionId, false);
+        }
       });
-      _reconnects *= 2;
+      _reconnects = uzakAg ? min(_reconnects * 2, 8) : _reconnects * 2;
     } else {
       _reconnects = 1;
       _offlineReconnectStartTime = null;
