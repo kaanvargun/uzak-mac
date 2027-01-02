@@ -97,7 +97,7 @@ jobs:
         run: |
           cd flutter
           /usr/libexec/PlistBuddy -c "Add :ITSAppUsesNonExemptEncryption bool false" ios/Runner/Info.plist || true
-          flutter build ios --release --no-codesign --build-number=${{ github.run_number }}
+          flutter build ios --release --no-codesign --build-number=${{ github.run_number }} ${{ (inputs.adhoc || startsWith(github.ref, 'refs/tags/uzak-ios-adhoc')) && '--dart-define=UZAK_ADHOC=true' || '' }}
 
       - name: Arşiv (otomatik imza)
         run: |

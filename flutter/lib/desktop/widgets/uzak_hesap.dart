@@ -10,6 +10,7 @@ import 'package:flutter_hbb/common/formatter/id_formatter.dart';
 import 'package:flutter_hbb/common/hbbs/hbbs.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:get/get.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../utils/http_service.dart' as http;
 import 'uzak_tema.dart';
@@ -360,6 +361,12 @@ class _UzakGirisSayfasiState extends State<UzakGirisSayfasi> {
                                 _kayit = !_kayit;
                                 _hata = '';
                               })),
+                  if (widget.mobil)
+                    UzakDugme('Gizlilik politikası',
+                        tur: UzakDugmeTur.metin,
+                        onPressed: () => launchUrl(
+                            Uri.parse('https://uzak.vargun.net/gizlilik'),
+                            mode: LaunchMode.externalApplication)),
                   if (diyalog)
                     UzakDugme('İptal',
                         tur: UzakDugmeTur.metin,

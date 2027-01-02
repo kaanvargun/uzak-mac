@@ -1,5 +1,6 @@
 // Uzak (mobil): güncelleme bandı. Android: uzak-android.json; iOS: uzak-ios.json
-// (yoksa band çıkmaz), Güncelle -> kurulum sayfası.
+// (yoksa band çıkmaz), Güncelle -> kurulum sayfası. iOS'ta yalnız Ad Hoc derlemede:
+// App Store sürümü mağaza dışından güncelleme öneremez.
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -16,7 +17,8 @@ import '../../utils/http_service.dart' as http;
 class UzakMobilGuncelleme {
   static const _androidJson = 'https://uzak.vargun.net/indir/uzak-android.json';
   static const _iosJson = 'https://uzak.vargun.net/indir/uzak-ios.json';
-  static const _iosSayfa = 'https://uzak.vargun.net/ios/';
+  static const _adhoc = bool.fromEnvironment('UZAK_ADHOC');
+  static const _iosSayfa = _adhoc ? 'https://uzak.vargun.net/ios/' : '';
   static const _tabanAnahtar = 'uzak-apk-taban';
 
   /// Boş: güncelleme yok. Doluysa {url, surum?, notlar?}.
@@ -25,7 +27,7 @@ class UzakMobilGuncelleme {
   static bool _denetlendi = false;
 
   static Future<void> denetle() async {
-    if (_denetlendi || isWeb || !(isAndroid || isIOS)) return;
+    if (_denetlendi || isWeb || !(isAndroid || (isIOS && _adhoc))) return;
     _denetlendi = true;
     try {
       final r = await http

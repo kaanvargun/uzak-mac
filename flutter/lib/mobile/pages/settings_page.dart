@@ -39,7 +39,7 @@ class SettingsPage extends StatefulWidget implements PageShape {
   State<SettingsPage> createState() => _SettingsState();
 }
 
-const url = 'https://rustdesk.com/';
+const url = 'https://uzak.vargun.net/';
 
 enum KeepScreenOn {
   never,
@@ -1072,12 +1072,22 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
                 title: Text(translate("Version: ") + version),
                 value: Padding(
                   padding: EdgeInsets.symmetric(vertical: 8),
-                  child: Text('rustdesk.com',
+                  child: Text('uzak.vargun.net',
                       style: TextStyle(
                         decoration: TextDecoration.underline,
                       )),
                 ),
                 leading: Icon(Icons.info)),
+            SettingsTile(
+                onPressed: (context) => launchUrlString(
+                    'https://github.com/kaanvargun/uzak-mac',
+                    mode: LaunchMode.externalApplication),
+                title: const Text('Açık kaynak'),
+                value: const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 8),
+                  child: Text('RustDesk tabanlı, AGPL-3.0 lisanslı'),
+                ),
+                leading: const Icon(Icons.code)),
             SettingsTile(
                 title: Text(translate("Build Date")),
                 value: Padding(
@@ -1105,7 +1115,7 @@ class _SettingsState extends State<SettingsPage> with WidgetsBindingObserver {
             SettingsTile(
               title: Text(translate("Privacy Statement")),
               onPressed: (context) =>
-                  launchUrlString('https://rustdesk.com/privacy.html'),
+                  launchUrlString('https://uzak.vargun.net/gizlilik'),
               leading: Icon(Icons.privacy_tip),
             )
           ],
